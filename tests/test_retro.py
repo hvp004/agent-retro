@@ -44,6 +44,11 @@ class AnalyzeSessionTest(unittest.TestCase):
         self.assertEqual(retro.project_dir_name(r"C:\Users\me\repo"), "C--Users-me-repo")
         self.assertEqual(retro.project_dir_name("/home/me/my.repo"), "-home-me-my-repo")
 
+    @unittest.skipUnless(os.name == "nt", "Windows path conversion")
+    def test_msys_path_on_windows(self):
+        self.assertEqual(retro.native_path("/c/Users/me/repo"), r"C:\Users\me\repo")
+        self.assertEqual(retro.project_dir_name("/c/Users/me/repo"), "C--Users-me-repo")
+
     def test_report_and_markdown(self):
         rep = retro.report([self.s])
         self.assertEqual(rep["session_count"], 1)

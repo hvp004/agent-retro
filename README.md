@@ -1,6 +1,6 @@
 # agent-retro
 
-Session report cards for Claude Code. `/retro` reads your local session logs and scores how the agent actually performed — not just what it cost — then suggests concrete fixes.
+Session report cards for Claude Code. `/agent-retro:retro` reads your local session logs and scores how the agent actually performed — not just what it cost — then suggests concrete fixes.
 
 > Status: early development (v0.1.0). Scoring weights are not calibrated yet.
 
@@ -31,10 +31,10 @@ Each session gets a 0–100 score; findings across sessions come with a suggeste
 ## Use
 
 ```
-/retro                      # this project, last 7 days
-/retro --days 30
-/retro --all-projects
-/retro --session <id>
+/agent-retro:retro                   # this project, last 7 days
+/agent-retro:retro --days 30
+/agent-retro:retro --all-projects
+/agent-retro:retro --session <id>
 ```
 
 Or run the script directly:

@@ -29,9 +29,28 @@ CORRECTION_RE = re.compile(
 SYSTEMISH_RE = re.compile(r"^\s*<(system-reminder|command-|local-command|task-notification)", re.I)
 
 
+def native_path(p):
+    """Turn a Git Bash / MSYS / Cygwin path (/c/Users/x, /cygdrive/c/Users/x) into C:\\Users\\x on Windows."""
+    if os.name == "nt":
+        m = re.match(r"^/(?:cygdrive/|mnt/)?([A-Za-z])(/.*)?$", p or "")
+        if m:
+            return m.group(1).upper() + ":" + (m.group(2) or "/").replace("/", "\\")
+    return p
+
+
 def project_dir_name(cwd):
     """Claude Code names a project's log folder after its path with every non-alphanumeric char -> '-'."""
-    return re.sub(r"[^A-Za-z0-9]", "-", cwd)
+    return re.sub(r"[^A-Za-z0-9]", "-", native_path(cwd))
+
+
+def is_human_prompt(d, txt):
+    """True for a prompt the user actually typed, not text Claude Code injected into the user role."""
+    if d.get("isMeta") or d.get("isCompactSummary") or d.get("isVisibleInTranscriptOnly"):
+        return False  # skill loads, compaction summaries, transcript-only notes
+    origin = d.get("turnOrigin")
+    if origin is not None and origin != "human":
+        return False  # e.g. task_notification from a background task
+    return not SYSTEMISH_RE.match(txt)
 
 
 def parse_ts(s):
@@ -160,7 +179,7 @@ def analyze_session(path):
                 if INTERRUPT_RE.search(txt):
                     s["interrupts"] += 1
                     continue
-                if SYSTEMISH_RE.match(txt) or d.get("isMeta"):
+                if not is_human_prompt(d, txt):
                     continue
                 s["prompts"] += 1
                 if s["first_prompt"] is None:

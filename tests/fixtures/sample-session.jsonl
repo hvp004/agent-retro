@@ -13,4 +13,7 @@
 {"type": "user", "isSidechain": false, "timestamp": "2026-01-01T10:00:00Z", "message": {"role": "user", "content": "[Request interrupted by user]"}}
 {"type": "user", "isSidechain": false, "timestamp": "2026-01-01T10:30:00Z", "message": {"role": "user", "content": "No, use FastAPI instead of Flask"}}
 {"type": "assistant", "isSidechain": false, "timestamp": "2026-01-01T10:00:05Z", "message": {"id": "m5", "model": "claude-test", "role": "assistant", "content": [{"type": "text", "text": "dup line of same message id \u2014 must not double count tokens"}], "usage": {"input_tokens": 10, "cache_creation_input_tokens": 100, "cache_read_input_tokens": 1000, "output_tokens": 50}}}
+{"type": "user", "isSidechain": false, "isCompactSummary": true, "isVisibleInTranscriptOnly": true, "turnOrigin": "human", "timestamp": "2026-01-01T10:40:00Z", "message": {"role": "user", "content": "This session is being continued from a previous conversation that ran out of context. No, this is a summary."}}
+{"type": "user", "isSidechain": false, "turnOrigin": "task_notification", "timestamp": "2026-01-01T10:41:00Z", "message": {"role": "user", "content": "Background task finished"}}
+{"type": "user", "isSidechain": false, "isMeta": true, "timestamp": "2026-01-01T10:42:00Z", "message": {"role": "user", "content": [{"type": "text", "text": "Base directory for this skill: /x"}]}}
 {"type": "cost-state", "totalCostUSD": 0.5, "totalLinesAdded": 12, "totalLinesRemoved": 3}
