@@ -21,6 +21,16 @@ Everything runs locally: a stdlib-only Python script reads `~/.claude/projects/*
 
 Each session gets a 0–100 score; findings across sessions come with a suggested fix (a CLAUDE.md line, a permission rule, a habit to change).
 
+## How the score works
+
+- **Your friction costs the most.** Corrections, interrupts and rejected tool calls are measured per prompt.
+- **Errors the agent recovered from on its own cost less.** Permission denials, tool errors and retries are measured per tool call; the same error repeated costs more than different one-off errors.
+- **Small sessions are smoothed.** A couple of hiccups in a 2-prompt session don't sink it; a long session with dozens of problems still does.
+- **Every score shows its reasons**, e.g. `-19: 18 tool errors; -13: 2 corrections`. The points listed add up to what the session lost.
+- **The session running `/retro` is skipped**, so it doesn't score itself (`--include-current` to keep it).
+
+Weights are tuned on real sessions so a typical one lands around 75–85; a clean session is 100.
+
 ## Install
 
 ```

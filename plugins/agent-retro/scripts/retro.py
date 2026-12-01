@@ -8,6 +8,7 @@ Usage:
 """
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -27,6 +28,7 @@ CORRECTION_RE = re.compile(
     re.I,
 )
 SYSTEMISH_RE = re.compile(r"^\s*<(system-reminder|command-|local-command|task-notification)", re.I)
+RETRO_CMD_RE = re.compile(r"^\s*(<command-name>)?/(agent-retro:)?retro\b|<command-name>/(agent-retro:)?retro\b")
 
 
 def native_path(p):
@@ -48,8 +50,12 @@ def is_human_prompt(d, txt):
     if d.get("isMeta") or d.get("isCompactSummary") or d.get("isVisibleInTranscriptOnly"):
         return False  # skill loads, compaction summaries, transcript-only notes
     origin = d.get("turnOrigin")
-    if origin is not None and origin != "human":
-        return False  # e.g. task_notification from a background task
+    if origin is not None and origin not in ("human", "sdk"):
+        return False  # e.g. task_notification from a background task; "sdk" is a headless `claude -p` prompt
+    if RETRO_CMD_RE.search(txt):
+        return False  # running /retro is not part of the work being scored
+    if txt.lstrip().startswith("<command-"):
+        return True   # a slash command the user typed
     return not SYSTEMISH_RE.match(txt)
 
 
@@ -91,7 +97,7 @@ def analyze_session(path):
         "prompts": 0, "interrupts": 0, "corrections": 0, "correction_snippets": [],
         "tool_calls": 0, "tool_errors": 0, "permission_denials": 0, "user_rejections": 0,
         "failed_commands": 0, "retry_loops": 0,
-        "tools": Counter(), "tool_error_by_tool": Counter(), "error_samples": Counter(),
+        "tools": Counter(), "tool_error_by_tool": Counter(), "error_samples": Counter(), "error_kinds": Counter(),
         "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cost_usd": None,
         "lines_added": 0, "lines_removed": 0, "models": Counter(), "sidechain_tool_calls": 0,
     }
@@ -168,6 +174,8 @@ def analyze_session(path):
                         if m and m.group(1) != "0":
                             s["failed_commands"] += 1
                         s["error_samples"][f"{name}: {snippet(body, 90)}"] += 1
+                        if not (REJECT_RE.search(body) or DENIED_RE.search(body)):
+                            s["error_kinds"][error_key(name, body)] += 1
                         if last_failed_call == (name, inp):
                             s["retry_loops"] += 1
                         last_failed_call = (name, inp)
@@ -188,23 +196,76 @@ def analyze_session(path):
                     s["corrections"] += 1
                     if len(s["correction_snippets"]) < 3:
                         s["correction_snippets"].append(snippet(txt, 70))
-    s["score"] = score(s)
+    s["score"], parts = score_parts(s)
+    s["score_reasons"] = reasons(parts)
     return s
 
 
+# --- scoring -----------------------------------------------------------------------------------
+#
+# Friction the *user* felt (corrections, interrupts, rejections) is measured per prompt; friction the
+# *agent* hit on its own (denials, errors, retries) per tool call. Both get a prior (PROMPT_PRIOR,
+# CALL_PRIOR) so a tiny session with one or two hiccups isn't punished like a long one full of them.
+# score = 100 * exp(-SCALE * friction); every point lost is attributed back to the signal that caused it.
+
+HUMAN_WEIGHTS = {"corrections": 6.0, "interrupts": 5.0, "user_rejections": 3.0}
+AGENT_WEIGHTS = {"permission_denials": 2.0, "retry_loops": 3.0, "repeat_errors": 1.5, "other_errors": 1.0}
+PROMPT_PRIOR = 6      # pseudo-prompts with no friction
+CALL_PRIOR = 80       # pseudo-tool-calls with no errors: errors the agent recovered from alone are cheap
+AGENT_SHARE = 8.0     # converts per-call agent friction to the per-prompt scale
+VOLUME = 0.10         # log-damped term for the total amount of friction, so long rough sessions still sink
+SCALE = 0.55          # tuned on 22 real sessions: median ~84, roughest ~50
+
+LABELS = {
+    "corrections": "correction", "interrupts": "interrupt", "user_rejections": "rejected tool call",
+    "permission_denials": "permission denial", "retry_loops": "identical retry",
+    "repeat_errors": "repeated error", "other_errors": "tool error",
+}
+
+
+def error_key(name, body):
+    """Collapse an error message to a rough kind: drop paths, numbers and quoted bits."""
+    t = re.sub(r"[A-Za-z]:\\\S+|/\S+|'[^']*'|\"[^\"]*\"|\d+", "_", body or "")
+    return f"{name}:{' '.join(t.split())[:50]}"
+
+
+def score_parts(s):
+    """Return {signal: (count, points_lost)} and the score. Points lost sum to 100 - score."""
+    counts = {k: s[k] for k in HUMAN_WEIGHTS}
+    counts["permission_denials"] = s["permission_denials"]
+    counts["retry_loops"] = s["retry_loops"]
+    counts["repeat_errors"] = sum(n - 1 for n in s["error_kinds"].values() if n > 1)
+    counts["other_errors"] = max(0, s["tool_errors"] - s["permission_denials"] - s["user_rejections"]
+                                 - counts["repeat_errors"])
+    terms = {k: w * counts[k] / (s["prompts"] + PROMPT_PRIOR) for k, w in HUMAN_WEIGHTS.items()}
+    terms.update({k: AGENT_SHARE * w * counts[k] / (s["tool_calls"] + CALL_PRIOR) for k, w in AGENT_WEIGHTS.items()})
+    rate = SCALE * sum(terms.values())
+    weights = {**HUMAN_WEIGHTS, **AGENT_WEIGHTS}
+    volume = VOLUME * math.log1p(sum(weights[k] * counts[k] for k in weights))
+    friction = rate + volume
+    value = 100 * math.exp(-friction)
+    lost = 100 - value
+    # attribute lost points: the rate part by each signal's term, the volume part by each signal's raw points
+    raw = {k: weights[k] * counts[k] for k in weights}
+    raw_total = sum(raw.values()) or 1
+    term_total = sum(terms.values()) or 1
+    share = {k: (rate * terms[k] / term_total + volume * raw[k] / raw_total) / friction if friction else 0
+             for k in weights}
+    parts = {k: (counts[k], lost * share[k]) for k in weights if counts[k]}
+    return round(value), parts
+
+
+def reasons(parts, top=3):
+    out = []
+    for k, (n, pts) in sorted(parts.items(), key=lambda kv: -kv[1][1])[:top]:
+        if round(pts) >= 1:
+            label = LABELS[k] + ("s" if n != 1 else "")
+            out.append(f"-{round(pts)}: {n} {label}")
+    return out
+
+
 def score(s):
-    """0-100. Starts at 100 and loses points for friction relative to how much work happened."""
-    work = max(s["prompts"], 1)
-    calls = max(s["tool_calls"], 1)
-    penalty = (
-        12 * s["interrupts"] / work
-        + 15 * s["corrections"] / work
-        + 10 * s["user_rejections"] / work
-        + 25 * s["permission_denials"] / calls
-        + 30 * (s["tool_errors"] - s["permission_denials"] - s["user_rejections"]) / calls
-        + 6 * s["retry_loops"]
-    )
-    return max(0, round(100 - min(100, penalty * 4)))
+    return score_parts(s)[0]
 
 
 # --- cross-session findings -------------------------------------------------------------------
@@ -259,7 +320,7 @@ def findings(sessions):
 
 # --- driver ------------------------------------------------------------------------------------
 
-def collect(root, cwd, all_projects, days, session_id):
+def collect(root, cwd, all_projects, days, session_id, exclude=None):
     dirs = []
     if all_projects:
         dirs = [os.path.join(root, d) for d in sorted(os.listdir(root)) if os.path.isdir(os.path.join(root, d))]
@@ -275,6 +336,8 @@ def collect(root, cwd, all_projects, days, session_id):
                 continue
             if session_id and not fn.startswith(session_id):
                 continue
+            if exclude and fn.startswith(exclude):
+                continue  # the session that is running /retro right now
             p = os.path.join(d, fn)
             if not session_id and datetime.fromtimestamp(os.path.getmtime(p), timezone.utc) < cutoff:
                 continue
@@ -289,7 +352,7 @@ def collect(root, cwd, all_projects, days, session_id):
 
 def to_jsonable(s):
     r = dict(s)
-    for k in ("tools", "tool_error_by_tool", "error_samples", "models"):
+    for k in ("tools", "tool_error_by_tool", "error_samples", "error_kinds", "models"):
         r[k] = dict(r[k].most_common(8))
     for k in ("start", "end"):
         r[k] = r[k].isoformat() if r[k] else None
@@ -324,6 +387,8 @@ def markdown(rep):
         cost = f"${x['cost_usd']:.2f}" if x["cost_usd"] is not None else "—"
         L.append(f"| {name} | {x['score']} | {x['prompts']} | {x['interrupts']} | {x['corrections']} | "
                  f"{x['permission_denials']} | {x['tool_errors']} | {cost} |")
+        if x.get("score_reasons"):
+            L.append(f"| ↳ {'; '.join(x['score_reasons'])} | | | | | | | |")
     L += ["", "## Findings", ""]
     for f in rep["findings"]:
         L.append(f"- **{f['issue']}** {f['fix']}")
@@ -337,13 +402,16 @@ def main(argv=None):
     ap.add_argument("--days", type=int, default=7, help="only sessions active in the last N days (default 7)")
     ap.add_argument("--session", help="score one session by id (prefix ok)")
     ap.add_argument("--format", choices=("md", "json"), default="md")
+    ap.add_argument("--include-current", action="store_true",
+                    help="also score the session running this command (skipped by default)")
     ap.add_argument("--root", default=os.path.join(os.path.expanduser("~"), ".claude", "projects"),
                     help="Claude Code projects log folder")
     a = ap.parse_args(argv)
     if not os.path.isdir(a.root):
         print(f"No Claude Code logs found at {a.root}", file=sys.stderr)
         return 1
-    rep = report(collect(a.root, a.cwd, a.all_projects, a.days, a.session))
+    current = None if (a.include_current or a.session) else os.environ.get("CLAUDE_CODE_SESSION_ID")
+    rep = report(collect(a.root, a.cwd, a.all_projects, a.days, a.session, exclude=current))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     print(json.dumps(rep, indent=2) if a.format == "json" else markdown(rep))
