@@ -6,6 +6,10 @@ Session report cards for Claude Code. `/agent-retro:retro` reads your local sess
 
 Everything runs locally: a stdlib-only Python script reads `~/.claude/projects/*/*.jsonl`. No account, no backend, nothing leaves your machine.
 
+## How it works
+
+<img alt="agent-retro architecture, top down: local Claude Code session logs on top; down the middle the /retro command runs the analyzer through parse, signals, score and findings to the report Claude writes; plugin packaging on the left; planned steps on the right" src="docs/images/architecture-dark.png">
+
 ## What it measures
 
 | Signal | How it's detected |
@@ -30,6 +34,8 @@ Each session gets a 0–100 score; findings across sessions come with a suggeste
 - **The session running `/retro` is skipped**, so it doesn't score itself (`--include-current` to keep it).
 
 Weights are tuned on real sessions so a typical one lands around 75–85; a clean session is 100.
+
+<img alt="Slope chart of 22 real sessions: v0.1 scores bunch between 70 and 100; v2 spreads them from 53 to 100, ranking a long session with 27 errors and 2 corrections lowest" src="docs/images/score-v2-dark.png">
 
 ## Install
 
