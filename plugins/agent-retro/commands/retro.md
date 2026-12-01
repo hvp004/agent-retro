@@ -20,4 +20,6 @@ The JSON above is agent-retro's analysis of the user's local Claude Code session
 - The top 3 `findings` in the order given, each as its `issue` followed by its `fix`. Keep the named details (which tool is missing, which site is blocked, which Python error) — they make the fix specific. Do not guess causes the analyzer didn't report. Where it helps, phrase the fix as a ready-to-paste CLAUDE.md line.
 - If there is no JSON or `sessions` is empty, say no sessions matched for this folder and suggest `/agent-retro:retro --days 30` or `--all-projects`.
 
+- If the JSON has `html_report`, end with one line giving that path so the user can open the page. Do not open it yourself.
+
 Keep it brief. Do not paste the raw JSON. Do not quote the user's prompts beyond the short snippets the analyzer already provides.
