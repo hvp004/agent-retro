@@ -8,7 +8,15 @@ Everything runs locally: a stdlib-only Python script reads `~/.claude/projects/*
 
 ## How it works
 
-<img alt="agent-retro architecture: on your machine, the /agent-retro:retro command reads Claude Code session logs and passes them through five steps in order: parse, signals, score, findings by error kind, report. The four plugin files on the left define the command." src="docs/images/architecture-dark.png">
+```mermaid
+flowchart TB
+  subgraph machine["Your machine"]
+    direction TB
+    logs["Claude Code session logs"] --> cmd(["/agent-retro:retro"])
+    files["Plugin files<br/>marketplace.json · plugin.json<br/>commands/retro.md · scripts/retro.py"] --- cmd
+    cmd --> parse["1 Parse"] --> signals["2 Signals"] --> score["3 Score"] --> findings["4 Findings by error kind"] --> report["5 Report"]
+  end
+```
 
 Everything happens on your machine. `/agent-retro:retro` runs `scripts/retro.py` over the Claude Code session logs in `~/.claude/projects/` (one JSONL file per session, read-only), then Claude writes the retrospective from its output.
 
