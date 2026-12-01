@@ -8,14 +8,14 @@ Everything runs locally: a stdlib-only Python script reads `~/.claude/projects/*
 
 ## How it works
 
-<img alt="agent-retro architecture: on your machine, the /agent-retro:retro command reads Claude Code session logs and passes them through five steps in order: parse, signals, score, findings, report. The four plugin files on the left define the command." src="docs/images/architecture-dark.png">
+<img alt="agent-retro architecture: on your machine, the /agent-retro:retro command reads Claude Code session logs and passes them through five steps in order: parse, signals, score, findings by error kind, report. The four plugin files on the left define the command." src="docs/images/architecture-dark.png">
 
 Everything happens on your machine. `/agent-retro:retro` runs `scripts/retro.py` over the Claude Code session logs in `~/.claude/projects/` (one JSONL file per session, read-only), then Claude writes the retrospective from its output.
 
 1. **Parse** — separate the prompts you typed from text Claude Code injects (compaction summaries, skill loads, task notifications); pair each tool call with its result; count tokens once per message. The session running `/retro` is skipped.
 2. **Signals** — count the friction you felt (corrections, interrupts, rejected tool calls) and the friction the agent hit (permission denials, tool errors, repeated errors, retries, failed commands).
 3. **Score** — turn the signals into a 0–100 score with reasons; see [How the score works](#how-the-score-works).
-4. **Findings** — look for patterns across sessions and attach a concrete fix to each: a CLAUDE.md line, a permission rule, a habit.
+4. **Findings** — sort every tool error into a kind (table below), look for patterns across sessions, and attach a concrete fix to each: a CLAUDE.md line, a permission rule, a habit. Fixes name the specifics: which tool is missing, which site is blocked, which Python error keeps coming back.
 5. **Report** — the overall score, the lowest-scoring sessions with their reasons, and the top three fixes.
 
 The plugin is four files: `marketplace.json` (so it can be installed from this repo), `plugin.json`, `commands/retro.md` (the command) and `scripts/retro.py` (the analyzer, Python standard library only).
@@ -34,6 +34,23 @@ The plugin is four files: `marketplace.json` (so it can be installed from this r
 | Tokens & cost | per-message usage (deduplicated) and Claude Code's own cost record |
 
 Each session gets a 0–100 score; findings across sessions come with a suggested fix (a CLAUDE.md line, a permission rule, a habit to change).
+
+## Error kinds
+
+Every tool error (other than permission denials and calls you rejected) is sorted into one kind. Recurring kinds become findings.
+
+| Kind | Looks like | Suggested fix |
+|---|---|---|
+| Shell quoting or syntax broke | `unexpected EOF while looking for matching '` | Write multi-line scripts to a file and run the file |
+| Edit didn't match the file | `File has been modified since read`, `String to replace not found` | Re-read right before editing; copy the exact text |
+| Missing tool or package | `node: command not found`, `No module named 'PIL'` | Install it, or tell the agent what to use instead (names the tools) |
+| Website blocked | `not accessible to our user agent: ['reddit.com']` | Tell the agent not to search that site (names the sites) |
+| File or folder not found | `No such file or directory`, `Cannot find path` | List the folder first; pick one path style on Windows |
+| Python script crashed | `Traceback (most recent call last)`, `SyntaxError` | Run Python from a file; check inputs first (names the exceptions) |
+| Wrong command arguments | `accepts 1 arg(s), received 3` | Check `--help` before using new flags |
+| Command blocked before it ran | `Blocked: sleep 45 followed by …` | Split compound commands; don't sleep-poll |
+
+Anything else counts as *other*; it only becomes a finding if it happens five or more times.
 
 ## How the score works
 

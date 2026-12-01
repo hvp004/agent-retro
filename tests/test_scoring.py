@@ -17,7 +17,7 @@ def session(prompts=10, calls=50, corrections=0, interrupts=0, rejections=0, den
     return {
         "prompts": prompts, "tool_calls": calls, "corrections": corrections, "interrupts": interrupts,
         "user_rejections": rejections, "permission_denials": denials, "tool_errors": errors,
-        "retry_loops": retries, "error_kinds": Counter(kinds or {}),
+        "retry_loops": retries, "error_keys": Counter(kinds or {}),
     }
 
 

@@ -88,6 +88,74 @@ def snippet(s, n=80):
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
+# --- error kinds -------------------------------------------------------------------------------
+#
+# Each tool error (other than permission denials and rejections) is sorted into one named kind, first
+# match wins. A kind has a label, the patterns that identify it, optional patterns that pull out a
+# detail worth naming in the fix (which tool is missing, which site is blocked), and the fix itself.
+
+ERROR_KINDS = [
+    ("blocked_command", "Command blocked before it ran",
+     [r"<tool_use_error>Blocked:", r"Quoted text in this command can'?t be checked", r"requires approval",
+      r"not allowed due to safety restrictions"],
+     [],
+     "Keep commands simple and single-purpose: split compound commands, and don't sleep-poll; wait on the result instead."),
+    ("edit_mismatch", "Edit didn't match the file",
+     [r"File has been modified since read", r"String to replace not found", r"has not been read yet",
+      r"Read it (again|first) before"],
+     [],
+     "Re-read a file right before editing it, especially after a script or formatter touched it, and copy the exact "
+     "text (watch non-ASCII characters such as dashes and arrows)."),
+    ("shell_quoting", "Shell quoting or syntax broke",
+     [r"unexpected EOF while looking for matching", r"syntax error near unexpected token",
+      r"backslash not last character", r"ParserError", r"string is missing the terminator", r"Missing closing",
+      r"You must provide a value expression", r"unterminated (quoted )?string"],
+     [],
+     "Write multi-line scripts to a file and run the file, instead of inlining them in `bash -c` or PowerShell one-liners."),
+    ("missing_dependency", "Missing tool or package",
+     [r"command not found", r"is not recognized as (the name of a cmdlet|an internal or external command)",
+      r"\bis not installed\b", r"which: no \S+ in", r"No module named", r"ModuleNotFoundError"],
+     [r"(\S+): command not found", r"The term '([^']+)' is not recognized", r"'([^']+)' is not recognized as an internal",
+      r"([\w.+-]+) is not installed", r"which: no (\S+?)(?:\.exe)? in", r"No module named '([^'.]+)"],
+     "Install what's missing ({details}), or add a CLAUDE.md line naming what to use instead so the agent stops trying it."),
+    ("blocked_site", "Website blocked",
+     [r"not accessible to our user agent", r"site is not allowed"],
+     [r"user agent: \['([^']+)'", r"(\w[\w.-]+\.\w+) is not allowed"],
+     "Add a CLAUDE.md line telling the agent not to search or fetch {details}; name an alternative source if there is one."),
+    ("path_not_found", "File or folder not found",
+     [r"No such file or directory", r"cannot access", r"Cannot find path", r"cannot stat", r"does not exist",
+      r"cannot find the path", r"FileNotFoundError"],
+     [],
+     "List the folder before using a path. On Windows, mixing Git Bash paths (/c/...) and Windows paths (C:\\...) is a "
+     "common cause; say in CLAUDE.md which form to use."),
+    ("python_error", "Python script crashed",
+     [r"Traceback \(most recent call last\)", r"\b(SyntaxError|IndentationError)\b", r'^\s*File "[^"]+", line \d+'],
+     [r"\n\s*(?:\w+\.)*([A-Z]\w*(?:Error|Exception))\b"],
+     "Run Python from a .py file so the failing line is clear, and check inputs (JSON, encodings, data shapes) before using them."),
+    ("bad_arguments", "Wrong command arguments",
+     [r"accepts \d+ arg", r"invalid argument", r"Cannot validate argument", r"InputValidationError",
+      r"unknown (flag|option)", r"unrecognized arguments"],
+     [],
+     "Check a command's --help before calling it with new flags or arguments."),
+]
+KIND_LABELS = {k: label for k, label, _, _, _ in ERROR_KINDS}
+KIND_LABELS["other"] = "Other errors"
+_KIND_RE = [(k, re.compile("|".join(pats), re.I | re.M), [re.compile(x) for x in dets]) for k, _, pats, dets, _ in ERROR_KINDS]
+
+
+def classify_error(body):
+    """Return (kind, detail) for one error message; detail is e.g. the missing tool or blocked site, or None."""
+    body = body or ""
+    for kind, pat, dets in _KIND_RE:
+        if pat.search(body):
+            for d in dets:
+                m = d.search(body)
+                if m:
+                    return kind, m.group(1).strip("'\"")
+            return kind, None
+    return "other", None
+
+
 # --- per-session analysis -------------------------------------------------------------------
 
 def analyze_session(path):
@@ -97,7 +165,8 @@ def analyze_session(path):
         "prompts": 0, "interrupts": 0, "corrections": 0, "correction_snippets": [],
         "tool_calls": 0, "tool_errors": 0, "permission_denials": 0, "user_rejections": 0,
         "failed_commands": 0, "retry_loops": 0,
-        "tools": Counter(), "tool_error_by_tool": Counter(), "error_samples": Counter(), "error_kinds": Counter(),
+        "tools": Counter(), "tool_error_by_tool": Counter(), "error_samples": Counter(), "error_keys": Counter(),
+        "error_kind_counts": Counter(), "error_kind_details": defaultdict(Counter),
         "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cost_usd": None,
         "lines_added": 0, "lines_removed": 0, "models": Counter(), "sidechain_tool_calls": 0,
     }
@@ -175,7 +244,11 @@ def analyze_session(path):
                             s["failed_commands"] += 1
                         s["error_samples"][f"{name}: {snippet(body, 90)}"] += 1
                         if not (REJECT_RE.search(body) or DENIED_RE.search(body)):
-                            s["error_kinds"][error_key(name, body)] += 1
+                            s["error_keys"][error_key(name, body)] += 1
+                            kind, detail = classify_error(body)
+                            s["error_kind_counts"][kind] += 1
+                            if detail:
+                                s["error_kind_details"][kind][detail] += 1
                         if last_failed_call == (name, inp):
                             s["retry_loops"] += 1
                         last_failed_call = (name, inp)
@@ -234,7 +307,7 @@ def score_parts(s):
     counts = {k: s[k] for k in HUMAN_WEIGHTS}
     counts["permission_denials"] = s["permission_denials"]
     counts["retry_loops"] = s["retry_loops"]
-    counts["repeat_errors"] = sum(n - 1 for n in s["error_kinds"].values() if n > 1)
+    counts["repeat_errors"] = sum(n - 1 for n in s["error_keys"].values() if n > 1)
     counts["other_errors"] = max(0, s["tool_errors"] - s["permission_denials"] - s["user_rejections"]
                                  - counts["repeat_errors"])
     terms = {k: w * counts[k] / (s["prompts"] + PROMPT_PRIOR) for k, w in HUMAN_WEIGHTS.items()}
@@ -270,51 +343,69 @@ def score(s):
 
 # --- cross-session findings -------------------------------------------------------------------
 
-def findings(sessions):
-    out = []
-    tot = lambda k: sum(x[k] for x in sessions)
-    calls = max(tot("tool_calls"), 1)
-    err_by_tool = Counter()
-    samples = Counter()
+def kind_findings(sessions, min_count=2):
+    """One finding per error kind that recurs, most frequent first."""
+    counts, details, where = Counter(), defaultdict(Counter), Counter()
     for x in sessions:
-        err_by_tool.update(x["tool_error_by_tool"])
-        samples.update(x["error_samples"])
-
-    if tot("permission_denials") >= 3:
+        counts.update(x["error_kind_counts"])
+        for k, c in x["error_kind_details"].items():
+            details[k].update(c)
+        for k in x["error_kind_counts"]:
+            where[k] += 1
+    out = []
+    for kind, n in counts.most_common():
+        if n < min_count or (kind == "other" and n < 5):
+            continue
+        top = details[kind].most_common(4)
+        named = ", ".join(f"{d} ×{c}" if c > 1 else d for d, c in top)
+        names = ", ".join(d for d, _ in top)
+        fix = next((f for k, _, _, _, f in ERROR_KINDS if k == kind),
+                   "Look at these errors together; they don't fit a known pattern yet.")
         out.append({
+            "kind": kind,
+            "issue": f"{KIND_LABELS[kind]}: {n} times in {where[kind]} session{'s' if where[kind] != 1 else ''}"
+                     + (f" ({named})" if named else "") + ".",
+            "count": n,
+            "details": dict(top),
+            "fix": fix.replace("{details}", names or "them"),
+        })
+    return out
+
+
+def findings(sessions):
+    """Recurring problems across sessions, most costly first, each with a concrete fix."""
+    tot = lambda k: sum(x[k] for x in sessions)
+    out = []
+    if tot("corrections") >= 2:
+        out.append({
+            "kind": "corrections", "count": tot("corrections") * 3,   # your time costs most
+            "issue": f"You corrected the agent {tot('corrections')} times.",
+            "examples": [c for x in sessions for c in x["correction_snippets"]][:3],
+            "fix": "Turn repeated corrections into standing rules (CLAUDE.md or memory) so you don't have to say them again.",
+        })
+    if tot("interrupts") >= 2:
+        out.append({
+            "kind": "interrupts", "count": tot("interrupts") * 3,
+            "issue": f"You interrupted the agent {tot('interrupts')} times.",
+            "fix": "Interrupts usually mean the agent headed the wrong way; ask for a short plan before larger tasks.",
+        })
+    if tot("permission_denials") >= 2:
+        out.append({
+            "kind": "permission_denials", "count": tot("permission_denials") * 2,
             "issue": f"{tot('permission_denials')} tool calls were blocked by permission checks.",
-            "fix": "If these were safe, allow them once in .claude/settings.json (permissions.allow) so the agent stops "
+            "fix": "If these were safe, allow them in .claude/settings.json (permissions.allow) so the agent stops "
                    "planning around them; if not, add a CLAUDE.md line telling the agent not to attempt them.",
         })
-    for name, n in err_by_tool.most_common(3):
-        uses = sum(x["tools"][name] for x in sessions) or 1
-        if n >= 3 and n / uses >= 0.15:
-            top = [k for k, _ in samples.most_common(30) if k.startswith(name + ":")][:1]
-            out.append({
-                "issue": f"{name} failed {n} of {uses} times ({n / uses:.0%}).",
-                "example": top[0] if top else None,
-                "fix": f"Look at why {name} keeps failing (wrong shell syntax, missing tool, bad paths) and state the "
-                       f"right way in CLAUDE.md so the agent gets it right first time.",
-            })
     if tot("retry_loops") >= 2:
         out.append({
+            "kind": "retry_loops", "count": tot("retry_loops") * 2,
             "issue": f"The agent repeated an identical failing call {tot('retry_loops')} times.",
             "fix": "Add a CLAUDE.md rule: after a failed command, read the error and change the approach instead of retrying as-is.",
         })
-    if tot("corrections") >= 3:
-        snips = [c for x in sessions for c in x["correction_snippets"]][:3]
-        out.append({
-            "issue": f"You pushed back on the agent {tot('corrections')} times.",
-            "examples": snips,
-            "fix": "Turn repeated corrections into standing rules (CLAUDE.md or memory) so you don't have to say them again.",
-        })
-    if tot("interrupts") >= 3:
-        out.append({
-            "issue": f"You interrupted the agent {tot('interrupts')} times.",
-            "fix": "Interrupts usually mean the agent went off in the wrong direction; ask for a short plan before larger tasks.",
-        })
+    out += kind_findings(sessions)
+    out.sort(key=lambda f: -f["count"])
     if not out:
-        out.append({"issue": "No recurring friction found.", "fix": "Nothing to change — keep going."})
+        out.append({"kind": "none", "count": 0, "issue": "No recurring friction found.", "fix": "Nothing to change — keep going."})
     return out
 
 
@@ -352,8 +443,9 @@ def collect(root, cwd, all_projects, days, session_id, exclude=None):
 
 def to_jsonable(s):
     r = dict(s)
-    for k in ("tools", "tool_error_by_tool", "error_samples", "error_kinds", "models"):
+    for k in ("tools", "tool_error_by_tool", "error_samples", "error_keys", "error_kind_counts", "models"):
         r[k] = dict(r[k].most_common(8))
+    r["error_kind_details"] = {k: dict(v.most_common(5)) for k, v in s["error_kind_details"].items()}
     for k in ("start", "end"):
         r[k] = r[k].isoformat() if r[k] else None
     r["duration_min"] = round((s["end"] - s["start"]).total_seconds() / 60, 1) if s["start"] and s["end"] else None

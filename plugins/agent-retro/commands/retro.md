@@ -14,7 +14,7 @@ The JSON above is agent-retro's analysis of the user's local Claude Code session
 
 - One line with `overall_score` (0–100) and `session_count`.
 - A small table of the sessions, lowest score first: title (or first_prompt), score, the session's `score_reasons` joined with "; ", prompts, cost_usd. Show at most 10 rows; mention how many clean (100) sessions were left out.
-- The top 3 `findings`, each with its concrete fix. Prefer fixes the user can apply right away: a line for CLAUDE.md, a permission rule, a tool to stop using.
+- The top 3 `findings` in the order given, each as its `issue` followed by its `fix`. Keep the named details (which tool is missing, which site is blocked, which Python error) — they make the fix specific. Do not guess causes the analyzer didn't report. Where it helps, phrase the fix as a ready-to-paste CLAUDE.md line.
 - If there is no JSON or `sessions` is empty, say no sessions matched for this folder and suggest `/agent-retro:retro --days 30` or `--all-projects`.
 
 Keep it brief. Do not paste the raw JSON. Do not quote the user's prompts beyond the short snippets the analyzer already provides.
