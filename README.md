@@ -2,7 +2,7 @@
 
 Session report cards for Claude Code. `/agent-retro:retro` reads your local session logs and scores how the agent actually performed — not just what it cost — then suggests concrete fixes.
 
-> Status: early development (v0.1.0). Scoring weights are not calibrated yet.
+> Status: early development (v0.1.0). Scoring is tuned on one user's sessions so far.
 
 Everything runs locally: a stdlib-only Python script reads `~/.claude/projects/*/*.jsonl`. No account, no backend, nothing leaves your machine.
 
