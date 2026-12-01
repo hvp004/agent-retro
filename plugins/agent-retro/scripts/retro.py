@@ -40,6 +40,21 @@ def native_path(p):
     return p
 
 
+def norm_dir(p):
+    """Comparable form of a folder path: native separators, no trailing slash, case-folded on Windows."""
+    return os.path.normcase(os.path.normpath(native_path(p)))
+
+
+def in_scope(cwd, scope):
+    """True if `cwd` is the folder `scope` (already norm_dir'd) or inside it. No scope means everything."""
+    if scope is None:
+        return True
+    if not cwd:
+        return False
+    c = norm_dir(cwd)
+    return c == scope or c.startswith(scope.rstrip(os.sep) + os.sep)
+
+
 def project_dir_name(cwd):
     """Claude Code names a project's log folder after its path with every non-alphanumeric char -> '-'."""
     return re.sub(r"[^A-Za-z0-9]", "-", native_path(cwd))
@@ -158,7 +173,10 @@ def classify_error(body):
 
 # --- per-session analysis -------------------------------------------------------------------
 
-def analyze_session(path):
+def analyze_session(path, scope=None):
+    """Score one session. With `scope` (a norm_dir path), only work done in that folder or below counts:
+    each log line carries the folder Claude was working in, so a session that started elsewhere still
+    contributes the part it spent in the project, and a session that moved on contributes only that part."""
     s = {
         "session_id": os.path.splitext(os.path.basename(path))[0],
         "title": None, "first_prompt": None, "start": None, "end": None,
@@ -169,10 +187,13 @@ def analyze_session(path):
         "error_kind_counts": Counter(), "error_kind_details": defaultdict(Counter),
         "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cost_usd": None,
         "lines_added": 0, "lines_removed": 0, "models": Counter(), "sidechain_tool_calls": 0,
+        "partial": False, "scope_share": 1.0, "retro_runs": 0,
     }
     tool_names = {}          # tool_use_id -> (name, input-json)
     seen_msg_ids = set()     # assistant messages can be split across several log lines
     last_failed_call = None  # (name, input) of the previous failed call, for retry-loop detection
+    cur_cwd = None           # folder of the most recent line that recorded one
+    lines_total = lines_here = 0
 
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
@@ -181,8 +202,14 @@ def analyze_session(path):
             except ValueError:
                 continue
             t = d.get("type")
+            if d.get("cwd"):
+                cur_cwd = d["cwd"]
+                lines_total += 1
+            here = in_scope(cur_cwd, scope)
+            if d.get("cwd") and here:
+                lines_here += 1
             ts = parse_ts(d.get("timestamp"))
-            if ts:
+            if ts and here:
                 s["start"] = min(s["start"], ts) if s["start"] else ts
                 s["end"] = max(s["end"], ts) if s["end"] else ts
 
@@ -200,6 +227,11 @@ def analyze_session(path):
             content = msg.get("content")
 
             if t == "assistant":
+                if not here:
+                    for b in content if isinstance(content, list) else []:
+                        if isinstance(b, dict) and b.get("type") == "tool_use":
+                            tool_names[b.get("id")] = (b.get("name", "?"), "", False)
+                    continue
                 mid = msg.get("id")
                 u = msg.get("usage") or {}
                 if mid and mid not in seen_msg_ids:
@@ -212,7 +244,7 @@ def analyze_session(path):
                 for b in content if isinstance(content, list) else []:
                     if isinstance(b, dict) and b.get("type") == "tool_use":
                         name = b.get("name", "?")
-                        tool_names[b.get("id")] = (name, json.dumps(b.get("input"), sort_keys=True)[:500])
+                        tool_names[b.get("id")] = (name, json.dumps(b.get("input"), sort_keys=True)[:500], True)
                         if side:
                             s["sidechain_tool_calls"] += 1
                         else:
@@ -225,7 +257,9 @@ def analyze_session(path):
                 if results:
                     for r in results:
                         body = text_of(r.get("content"))
-                        name, inp = tool_names.get(r.get("tool_use_id"), ("?", ""))
+                        name, inp, call_here = tool_names.get(r.get("tool_use_id"), ("?", "", here))
+                        if not call_here:
+                            continue  # the call was made outside the scope folder
                         if INTERRUPT_RE.search(body) and not side:
                             s["interrupts"] += 1
                         if not r.get("is_error"):
@@ -255,11 +289,13 @@ def analyze_session(path):
                     continue
 
                 txt = text_of(content)
-                if side or not txt.strip():
+                if side or not here or not txt.strip():
                     continue
                 if INTERRUPT_RE.search(txt):
                     s["interrupts"] += 1
                     continue
+                if RETRO_CMD_RE.search(txt):
+                    s["retro_runs"] += 1
                 if not is_human_prompt(d, txt):
                     continue
                 s["prompts"] += 1
@@ -269,6 +305,13 @@ def analyze_session(path):
                     s["corrections"] += 1
                     if len(s["correction_snippets"]) < 3:
                         s["correction_snippets"].append(snippet(txt, 70))
+    if scope is not None and lines_total:
+        s["scope_share"] = round(lines_here / lines_total, 2)
+        s["partial"] = 0 < lines_here < lines_total
+        if s["partial"]:
+            # Claude Code records cost and line counts for the whole session only
+            s["cost_usd"] = None
+            s["lines_added"] = s["lines_removed"] = None
     s["score"], parts = score_parts(s)
     s["score_reasons"] = reasons(parts)
     return s
@@ -412,13 +455,11 @@ def findings(sessions):
 # --- driver ------------------------------------------------------------------------------------
 
 def collect(root, cwd, all_projects, days, session_id, exclude=None):
-    dirs = []
-    if all_projects:
-        dirs = [os.path.join(root, d) for d in sorted(os.listdir(root)) if os.path.isdir(os.path.join(root, d))]
-    else:
-        d = os.path.join(root, project_dir_name(cwd))
-        if os.path.isdir(d):
-            dirs = [d]
+    """Sessions to score. Without --all-projects, only the work done in `cwd` (or below) counts, wherever the
+    session was started; sessions that never touched `cwd` are left out."""
+    scope = None if (all_projects or session_id) else norm_dir(cwd)
+    needle = json.dumps(scope)[1:-1].lower() if scope else None   # how the folder appears inside a log line
+    dirs = [os.path.join(root, d) for d in sorted(os.listdir(root)) if os.path.isdir(os.path.join(root, d))]
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     out = []
     for d in dirs:
@@ -432,9 +473,13 @@ def collect(root, cwd, all_projects, days, session_id, exclude=None):
             p = os.path.join(d, fn)
             if not session_id and datetime.fromtimestamp(os.path.getmtime(p), timezone.utc) < cutoff:
                 continue
-            s = analyze_session(p)
-            if s["prompts"] == 0:
-                continue
+            if needle:
+                with open(p, encoding="utf-8", errors="replace") as f:
+                    if needle not in f.read().lower():
+                        continue  # cheap pre-check: this session never worked in the folder
+            s = analyze_session(p, scope)
+            if s["prompts"] == 0 and (scope is None or s["tool_calls"] == 0 or s["retro_runs"]):
+                continue  # nothing to score, or a session that only ran /retro
             s["project"] = os.path.basename(d)
             out.append(s)
     out.sort(key=lambda x: x["start"] or datetime.min.replace(tzinfo=timezone.utc))
@@ -452,7 +497,7 @@ def to_jsonable(s):
     return r
 
 
-def report(sessions):
+def report(sessions, scope=None):
     overall = round(sum(x["score"] for x in sessions) / len(sessions)) if sessions else None
     keys = ("prompts", "interrupts", "corrections", "tool_calls", "tool_errors", "permission_denials",
             "user_rejections", "failed_commands", "retry_loops", "input_tokens", "output_tokens", "cache_read_tokens")
@@ -460,6 +505,7 @@ def report(sessions):
     totals["cost_usd"] = round(sum(x["cost_usd"] or 0 for x in sessions), 4)
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
+        "scope": scope or "all projects",
         "overall_score": overall,
         "session_count": len(sessions),
         "totals": totals,
@@ -470,12 +516,14 @@ def report(sessions):
 
 def markdown(rep):
     if not rep["sessions"]:
-        return "No sessions matched. Try `--days 30` or `--all-projects`."
+        return f"No sessions did work in {rep['scope']}. Try `--days 30` or `--all-projects`."
     L = [f"# agent-retro — score {rep['overall_score']}/100 over {rep['session_count']} sessions", "",
          "| Session | Score | Prompts | Interrupts | Corrections | Denied | Tool errors | Cost |",
          "|---|---:|---:|---:|---:|---:|---:|---:|"]
     for x in rep["sessions"]:
         name = (x["title"] or x["first_prompt"] or x["session_id"][:8]).replace("|", "/")
+        if x.get("partial"):
+            name += " (part)"
         cost = f"${x['cost_usd']:.2f}" if x["cost_usd"] is not None else "—"
         L.append(f"| {name} | {x['score']} | {x['prompts']} | {x['interrupts']} | {x['corrections']} | "
                  f"{x['permission_denials']} | {x['tool_errors']} | {cost} |")
@@ -489,7 +537,7 @@ def markdown(rep):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--cwd", default=os.getcwd(), help="project directory whose sessions to score (default: current)")
+    ap.add_argument("--cwd", default=os.getcwd(), help="score only the work done in this folder or below, wherever the session started (default: current)")
     ap.add_argument("--all-projects", action="store_true", help="score sessions from every project")
     ap.add_argument("--days", type=int, default=7, help="only sessions active in the last N days (default 7)")
     ap.add_argument("--session", help="score one session by id (prefix ok)")
@@ -503,7 +551,8 @@ def main(argv=None):
         print(f"No Claude Code logs found at {a.root}", file=sys.stderr)
         return 1
     current = None if (a.include_current or a.session) else os.environ.get("CLAUDE_CODE_SESSION_ID")
-    rep = report(collect(a.root, a.cwd, a.all_projects, a.days, a.session, exclude=current))
+    scope = None if (a.all_projects or a.session) else native_path(a.cwd)
+    rep = report(collect(a.root, a.cwd, a.all_projects, a.days, a.session, exclude=current), scope)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     print(json.dumps(rep, indent=2) if a.format == "json" else markdown(rep))
