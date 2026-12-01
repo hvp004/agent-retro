@@ -21,7 +21,7 @@ flowchart TB
 Everything happens on your machine. `/agent-retro:retro` runs `scripts/retro.py` over the Claude Code session logs in `~/.claude/projects/` (one JSONL file per session, read-only), then Claude writes the retrospective from its output.
 
 1. **Parse** — keep only the work done in the current folder (or below), wherever the session was started: every log line records the folder Claude was working in, so a session started in your home folder still counts for the project it moved into, and a session that moved on counts only for its part here. Then separate the prompts you typed from text Claude Code injects (compaction summaries, skill loads, task notifications); pair each tool call with its result; count tokens once per message. The session running `/retro` is skipped.
-2. **Signals** — count the friction you felt (corrections, interrupts, rejected tool calls) and the friction the agent hit (permission denials, tool errors, repeated errors, retries, failed commands).
+2. **Signals** — count the friction you felt (corrections, interrupts, rejected tool calls), the friction the agent hit (permission denials, tool errors, repeated errors, retries, failed commands), and how the work went: edits the agent later undid, and test runs — which suites were fixed (failing → passing) and which were left failing.
 3. **Score** — turn the signals into a 0–100 score with reasons; see [How the score works](#how-the-score-works).
 4. **Findings** — sort every tool error into a kind (table below), look for patterns across sessions, and attach a concrete fix to each: a CLAUDE.md line, a permission rule, a habit. Fixes name the specifics: which tool is missing, which site is blocked, which Python error keeps coming back.
 5. **Report** — the overall score, the lowest-scoring sessions with their reasons, and the top three fixes.
@@ -39,6 +39,10 @@ The plugin is four files: `marketplace.json` (so it can be installed from this r
 | Tool errors | `is_error` tool results, per tool |
 | Failed commands | shell results with a non-zero exit code |
 | Retry loops | the same failing call repeated verbatim |
+| Undone edits | an edit that puts back exactly what an earlier edit replaced, or `git restore` / `git checkout -- <file>` |
+| Test runs | pytest, unittest, npm/yarn/pnpm test, jest, vitest, go/cargo/dotnet test…, judged pass or fail from their output (the last verdict printed wins), so failures hidden behind `| tail` still count |
+| Failing → passing | a test suite that failed and later passed — a good sign; failing test runs are not counted as tool errors |
+| Left failing | a test suite whose last run in the session failed |
 | Tokens & cost | per-message usage (deduplicated) and Claude Code's own cost record |
 
 Each session gets a 0–100 score; findings across sessions come with a suggested fix (a CLAUDE.md line, a permission rule, a habit to change).
