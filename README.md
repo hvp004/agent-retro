@@ -79,6 +79,17 @@ Weights are tuned on real sessions so a typical one lands around 75–85; a clea
 
 <img alt="Slope chart of 22 real sessions: v0.1 scores bunch between 70 and 100; v2 spreads them from 53 to 100, ranking a long session with 27 errors and 2 corrections lowest" src="docs/images/score-v2-dark.png">
 
+## HTML report
+
+`--html` also writes the report as one self-contained page, `~/.claude/agent-retro/report.html` by default (or `--html <path>`): overall score and change since last week, the weekly trend from [history](#history), the lowest-scoring sessions with their reasons, findings with a copy button for each fix, tool errors by kind, and test progress. Add `--open` to open it in your browser.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/html-report-dark.png">
+  <img alt="agent-retro HTML report (demo data): tiles for overall score 82/100 up 3 on the week before, 12 sessions, 4 corrections and 32 tool errors; a line chart of the weekly average score rising from 71 to 82 over seven weeks; a table of the lowest-scoring sessions with reason chips such as -18: 14 tool errors; and findings, each with a Copy button for its fix." src="docs/images/html-report-light.png">
+</picture>
+
+*Demo data.* The page is built by the Python script itself: charts are inline SVG, and nothing is loaded from the internet (no CDN, fonts or tracking), so it works offline. It shows session titles and short snippets of your prompts, which is why it's only written to your machine. Primer colours; dark by default, with a light/dark switch it remembers.
+
 ## History
 
 Claude Code deletes old session logs (after about 30 days by default), so each run keeps a short summary of every session it scores in `~/.claude/agent-retro/history.jsonl`. That's one JSON line per session and folder; scoring a session again replaces its line.
@@ -105,6 +116,8 @@ The report uses it for the weekly average score. The file stays on your machine;
 /agent-retro:retro --session <id>
 /agent-retro:retro --no-history         # don't read or update the history file
 /agent-retro:retro --forget           # delete the history file
+/agent-retro:retro --html             # also write the HTML report
+/agent-retro:retro --html --open      # …and open it in your browser
 ```
 
 A session that only partly happened in this folder is marked *(part)*: only that part is scored, and its cost is left blank because Claude Code records cost for whole sessions only.
@@ -126,8 +139,6 @@ claude plugin validate ./plugins/agent-retro --strict
 
 ## Roadmap
 
-- HTML report with week-over-week trends
-- Detect edits that were later reverted, and red → green test runs
 - Golden-task regression evals (`/retro eval`)
 - Per-skill and per-MCP-tool usefulness
 

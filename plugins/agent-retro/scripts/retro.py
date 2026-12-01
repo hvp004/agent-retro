@@ -10,6 +10,7 @@ import argparse
 import json
 import math
 import os
+import pathlib
 import re
 import sys
 from collections import Counter, defaultdict
@@ -707,6 +708,8 @@ def markdown(rep):
         if x.get("score_reasons"):
             L.append(f"| ↳ {'; '.join(x['score_reasons'])} | | | | | | | |")
     h = rep.get("history") or {}
+    if rep.get("html_report"):
+        L.insert(1, f"HTML report: {rep['html_report']}")
     if len(h.get("weekly") or []) >= 2:
         L += ["", "Weekly average score: " + " → ".join(f"{w['avg_score']} ({w['week'][5:]})" for w in h["weekly"])]
     t = rep["totals"]
@@ -717,6 +720,17 @@ def markdown(rep):
     for f in rep["findings"]:
         L.append(f"- **{f['issue']}** {f['fix']}")
     return "\n".join(L)
+
+
+def write_html(rep, path):
+    """Write the HTML report next to this script's module and return its absolute path."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import report_html
+    path = os.path.abspath(os.path.expanduser(path))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(report_html.render(rep, KIND_LABELS))
+    return path
 
 
 def main(argv=None):
@@ -734,6 +748,9 @@ def main(argv=None):
                     help="where scored-session summaries are kept (default ~/.claude/agent-retro/history.jsonl)")
     ap.add_argument("--no-history", action="store_true", help="don't read or update the history file")
     ap.add_argument("--forget", action="store_true", help="delete the history file and exit")
+    ap.add_argument("--html", nargs="?", const=os.path.join(os.path.expanduser("~"), ".claude", "agent-retro", "report.html"),
+                    metavar="PATH", help="also write a self-contained HTML report (default ~/.claude/agent-retro/report.html)")
+    ap.add_argument("--open", action="store_true", help="open the HTML report in your browser (implies --html)")
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -752,6 +769,13 @@ def main(argv=None):
     sessions = collect(a.root, a.cwd, a.all_projects, a.days, a.session, exclude=current)
     hist = None if a.no_history else save_history(a.history_file, sessions, scope)
     rep = report(sessions, scope, hist, None if a.no_history else a.history_file)
+    if a.open and not a.html:
+        a.html = os.path.join(os.path.expanduser("~"), ".claude", "agent-retro", "report.html")
+    if a.html:
+        rep["html_report"] = write_html(rep, a.html)
+        if a.open:
+            import webbrowser
+            webbrowser.open(pathlib.Path(rep["html_report"]).as_uri())
     print(json.dumps(rep, indent=2) if a.format == "json" else markdown(rep))
     return 0
 
