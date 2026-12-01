@@ -28,6 +28,21 @@ CORRECTION_RE = re.compile(
     re.I,
 )
 SYSTEMISH_RE = re.compile(r"^\s*<(system-reminder|command-|local-command|task-notification)", re.I)
+# Test runs: which commands run a test suite, and how to read pass/fail from their output. The exit code
+# alone is unreliable (output is often piped through `tail`), so the verdict comes from the text.
+# Only an actual invocation counts: the runner at the start of a command (or after ;, &&, |, a `python -m`, or a
+# launcher such as npx / uv run). A heredoc that merely writes `import unittest` into a file is not a test run.
+TEST_CMD_RE = re.compile(
+    r"(?:^|[;&|]\s*|\bpython[\d.]*(?:\s+-[A-Za-z]+)*\s+-m\s+|\b(?:npx|uv run|poetry run|pipenv run)\s+)"
+    r"(pytest|unittest|npm (?:run )?test|yarn test|pnpm test|go test|cargo test|dotnet test|"
+    r"jest|vitest|rspec|phpunit|mvn test|gradle test)\b", re.M)
+TEST_FAIL_RE = re.compile(r"FAILED \(|\b\d+ failed\b|Tests:\s+\d+ failed|test result: FAILED|^FAIL\b|BUILD FAILURE",
+                          re.M)
+# "N passed" only counts on a line that reports no failures: pytest prints "2 failed, 5 passed".
+TEST_PASS_RE = re.compile(r"^OK( \(|\s*$)|^(?!.*\b\d+ failed).*\b\d+ passed\b|Tests:\s+\d+ passed|test result: ok|"
+                          r"^PASS\b|BUILD SUCCESS", re.M)
+# Undoing a change through git instead of another edit.
+GIT_RESTORE_RE = re.compile(r"\bgit\s+(?:restore\s+(?!--staged)\S|checkout\s+(?:\S+\s+)?--\s+\S)")
 RETRO_CMD_RE = re.compile(r"^\s*(<command-name>)?/(agent-retro:)?retro\b|<command-name>/(agent-retro:)?retro\b")
 
 
@@ -171,6 +186,47 @@ def classify_error(body):
     return "other", None
 
 
+# --- progress signals: undone edits and test runs ---------------------------------------------------
+
+def test_verdict(body):
+    """"pass" / "fail" from a test run's output, or None if it can't tell. When both appear (other commands
+    chained after the tests), the marker nearest the end wins: test runners print their verdict last."""
+    last_fail = max((m.end() for m in TEST_FAIL_RE.finditer(body)), default=-1)
+    last_pass = max((m.end() for m in TEST_PASS_RE.finditer(body)), default=-1)
+    if last_fail < 0 and last_pass < 0:
+        return None
+    return "fail" if last_fail > last_pass else "pass"
+
+
+def progress_signals(s, name, inp, body, is_error, edits_done, test_state):
+    """Update undone-edit and test-run counts for one tool result. Returns True when the result is a failing
+    test run, which is then counted as a test result rather than as a tool error."""
+    if name == "Edit" and not is_error:
+        f, old, new = inp.get("file_path"), inp.get("old_string") or "", inp.get("new_string") or ""
+        if any(po == new and pn == old for po, pn in edits_done[f]):
+            s["reverted_edits"] += 1          # this edit puts back exactly what an earlier edit replaced
+        edits_done[f].append((old, new))
+        return False
+    if name not in ("Bash", "PowerShell"):
+        return False
+    cmd = inp.get("command") or ""
+    if GIT_RESTORE_RE.search(cmd) and not is_error:
+        s["reverted_edits"] += 1              # thrown away through git
+    m = TEST_CMD_RE.search(cmd)
+    if not m:
+        return False
+    runner = m.group(1).split()[0]
+    verdict = test_verdict(body)
+    s["test_runs"] += 1
+    if verdict == "fail":
+        s["test_runs_failed"] += 1
+    elif verdict == "pass" and test_state.get(runner) == "fail":
+        s["red_to_green"] += 1                # a failing suite was fixed
+    if verdict:
+        test_state[runner] = verdict
+    return verdict == "fail" and is_error
+
+
 # --- per-session analysis -------------------------------------------------------------------
 
 def analyze_session(path, scope=None):
@@ -188,11 +244,15 @@ def analyze_session(path, scope=None):
         "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cost_usd": None,
         "lines_added": 0, "lines_removed": 0, "models": Counter(), "sidechain_tool_calls": 0,
         "partial": False, "scope_share": 1.0, "retro_runs": 0,
+        "reverted_edits": 0, "test_runs": 0, "test_runs_failed": 0, "red_to_green": 0, "tests_left_failing": 0,
     }
     tool_names = {}          # tool_use_id -> (name, input-json)
     seen_msg_ids = set()     # assistant messages can be split across several log lines
     last_failed_call = None  # (name, input) of the previous failed call, for retry-loop detection
     cur_cwd = None           # folder of the most recent line that recorded one
+    call_inputs = {}         # tool_use_id -> input dict, for edits and shell commands
+    edits_done = defaultdict(list)   # file -> [(old_string, new_string)] of edits that succeeded
+    test_state = {}          # test runner -> "pass" / "fail" of its latest run with a readable verdict
     lines_total = lines_here = 0
 
     with open(path, encoding="utf-8", errors="replace") as f:
@@ -245,6 +305,8 @@ def analyze_session(path, scope=None):
                     if isinstance(b, dict) and b.get("type") == "tool_use":
                         name = b.get("name", "?")
                         tool_names[b.get("id")] = (name, json.dumps(b.get("input"), sort_keys=True)[:500], True)
+                        if name in ("Edit", "Bash", "PowerShell") and isinstance(b.get("input"), dict):
+                            call_inputs[b.get("id")] = b["input"]
                         if side:
                             s["sidechain_tool_calls"] += 1
                         else:
@@ -262,6 +324,10 @@ def analyze_session(path, scope=None):
                             continue  # the call was made outside the scope folder
                         if INTERRUPT_RE.search(body) and not side:
                             s["interrupts"] += 1
+                        inp_d = call_inputs.get(r.get("tool_use_id"), {})
+                        if not side and progress_signals(s, name, inp_d, body, bool(r.get("is_error")),
+                                                         edits_done, test_state):
+                            continue  # a failing test run is a test result, not a tool error
                         if not r.get("is_error"):
                             last_failed_call = None
                             continue
@@ -305,6 +371,7 @@ def analyze_session(path, scope=None):
                     s["corrections"] += 1
                     if len(s["correction_snippets"]) < 3:
                         s["correction_snippets"].append(snippet(txt, 70))
+    s["tests_left_failing"] = sum(1 for v in test_state.values() if v == "fail")
     if scope is not None and lines_total:
         s["scope_share"] = round(lines_here / lines_total, 2)
         s["partial"] = 0 < lines_here < lines_total
@@ -325,7 +392,8 @@ def analyze_session(path, scope=None):
 # score = 100 * exp(-SCALE * friction); every point lost is attributed back to the signal that caused it.
 
 HUMAN_WEIGHTS = {"corrections": 6.0, "interrupts": 5.0, "user_rejections": 3.0}
-AGENT_WEIGHTS = {"permission_denials": 2.0, "retry_loops": 3.0, "repeat_errors": 1.5, "other_errors": 1.0}
+AGENT_WEIGHTS = {"permission_denials": 2.0, "retry_loops": 3.0, "repeat_errors": 1.5, "other_errors": 1.0,
+                 "reverted_edits": 2.0, "tests_left_failing": 3.0}
 PROMPT_PRIOR = 6      # pseudo-prompts with no friction
 CALL_PRIOR = 80       # pseudo-tool-calls with no errors: errors the agent recovered from alone are cheap
 AGENT_SHARE = 8.0     # converts per-call agent friction to the per-prompt scale
@@ -336,6 +404,7 @@ LABELS = {
     "corrections": "correction", "interrupts": "interrupt", "user_rejections": "rejected tool call",
     "permission_denials": "permission denial", "retry_loops": "identical retry",
     "repeat_errors": "repeated error", "other_errors": "tool error",
+    "reverted_edits": "undone edit", "tests_left_failing": "failing test suite",
 }
 
 
@@ -349,6 +418,8 @@ def score_parts(s):
     """Return {signal: (count, points_lost)} and the score. Points lost sum to 100 - score."""
     counts = {k: s[k] for k in HUMAN_WEIGHTS}
     counts["permission_denials"] = s["permission_denials"]
+    counts["reverted_edits"] = s.get("reverted_edits", 0)
+    counts["tests_left_failing"] = s.get("tests_left_failing", 0)
     counts["retry_loops"] = s["retry_loops"]
     counts["repeat_errors"] = sum(n - 1 for n in s["error_keys"].values() if n > 1)
     counts["other_errors"] = max(0, s["tool_errors"] - s["permission_denials"] - s["user_rejections"]
@@ -417,7 +488,7 @@ def kind_findings(sessions, min_count=2):
 
 def findings(sessions):
     """Recurring problems across sessions, most costly first, each with a concrete fix."""
-    tot = lambda k: sum(x[k] for x in sessions)
+    tot = lambda k: sum(x.get(k, 0) for x in sessions)
     out = []
     if tot("corrections") >= 2:
         out.append({
@@ -444,6 +515,20 @@ def findings(sessions):
             "kind": "retry_loops", "count": tot("retry_loops") * 2,
             "issue": f"The agent repeated an identical failing call {tot('retry_loops')} times.",
             "fix": "Add a CLAUDE.md rule: after a failed command, read the error and change the approach instead of retrying as-is.",
+        })
+    if tot("reverted_edits") >= 2:
+        out.append({
+            "kind": "reverted_edits", "count": tot("reverted_edits") * 2,
+            "issue": f"The agent undid its own edits {tot('reverted_edits')} times.",
+            "fix": "Undone edits are wasted work: ask for a short plan before larger changes, and have the agent run "
+                   "the tests before changing code rather than after.",
+        })
+    left = [x for x in sessions if x.get("tests_left_failing")]
+    if left:
+        out.append({
+            "kind": "tests_left_failing", "count": tot("tests_left_failing") * 3,
+            "issue": f"Tests were still failing at the end of {len(left)} session{'s' if len(left) != 1 else ''}.",
+            "fix": "Ask the agent to finish with a green test run, or to say plainly which tests still fail and why.",
         })
     out += kind_findings(sessions)
     out.sort(key=lambda f: -f["count"])
@@ -500,7 +585,8 @@ def to_jsonable(s):
 def report(sessions, scope=None):
     overall = round(sum(x["score"] for x in sessions) / len(sessions)) if sessions else None
     keys = ("prompts", "interrupts", "corrections", "tool_calls", "tool_errors", "permission_denials",
-            "user_rejections", "failed_commands", "retry_loops", "input_tokens", "output_tokens", "cache_read_tokens")
+            "user_rejections", "failed_commands", "retry_loops", "input_tokens", "output_tokens", "cache_read_tokens",
+            "reverted_edits", "test_runs", "test_runs_failed", "red_to_green", "tests_left_failing")
     totals = {k: sum(x[k] for x in sessions) for k in keys}
     totals["cost_usd"] = round(sum(x["cost_usd"] or 0 for x in sessions), 4)
     return {
@@ -529,6 +615,10 @@ def markdown(rep):
                  f"{x['permission_denials']} | {x['tool_errors']} | {cost} |")
         if x.get("score_reasons"):
             L.append(f"| ↳ {'; '.join(x['score_reasons'])} | | | | | | | |")
+    t = rep["totals"]
+    if t.get("test_runs"):
+        L += ["", f"Tests: {t['test_runs']} runs, {t['red_to_green']} failing → passing, "
+                  f"{t['tests_left_failing']} left failing."]
     L += ["", "## Findings", ""]
     for f in rep["findings"]:
         L.append(f"- **{f['issue']}** {f['fix']}")
