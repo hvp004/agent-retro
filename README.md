@@ -14,13 +14,13 @@ flowchart TB
     direction TB
     logs["Claude Code session logs"] --> cmd(["/agent-retro:retro"])
     files["Plugin files<br/>marketplace.json · plugin.json<br/>commands/retro.md · scripts/retro.py"] --- cmd
-    cmd --> parse["1 Parse"] --> signals["2 Signals"] --> score["3 Score"] --> findings["4 Findings by error kind"] --> report["5 Report"]
+    cmd --> parse["1 Parse this folder"] --> signals["2 Signals"] --> score["3 Score"] --> findings["4 Findings by error kind"] --> report["5 Report"]
   end
 ```
 
 Everything happens on your machine. `/agent-retro:retro` runs `scripts/retro.py` over the Claude Code session logs in `~/.claude/projects/` (one JSONL file per session, read-only), then Claude writes the retrospective from its output.
 
-1. **Parse** — separate the prompts you typed from text Claude Code injects (compaction summaries, skill loads, task notifications); pair each tool call with its result; count tokens once per message. The session running `/retro` is skipped.
+1. **Parse** — keep only the work done in the current folder (or below), wherever the session was started: every log line records the folder Claude was working in, so a session started in your home folder still counts for the project it moved into, and a session that moved on counts only for its part here. Then separate the prompts you typed from text Claude Code injects (compaction summaries, skill loads, task notifications); pair each tool call with its result; count tokens once per message. The session running `/retro` is skipped.
 2. **Signals** — count the friction you felt (corrections, interrupts, rejected tool calls) and the friction the agent hit (permission denials, tool errors, repeated errors, retries, failed commands).
 3. **Score** — turn the signals into a 0–100 score with reasons; see [How the score works](#how-the-score-works).
 4. **Findings** — sort every tool error into a kind (table below), look for patterns across sessions, and attach a concrete fix to each: a CLAUDE.md line, a permission rule, a habit. Fixes name the specifics: which tool is missing, which site is blocked, which Python error keeps coming back.
@@ -82,11 +82,13 @@ Weights are tuned on real sessions so a typical one lands around 75–85; a clea
 ## Use
 
 ```
-/agent-retro:retro                   # this project, last 7 days
+/agent-retro:retro                   # work done in this folder, last 7 days
 /agent-retro:retro --days 30
-/agent-retro:retro --all-projects
+/agent-retro:retro --all-projects     # every session, whole
 /agent-retro:retro --session <id>
 ```
+
+A session that only partly happened in this folder is marked *(part)*: only that part is scored, and its cost is left blank because Claude Code records cost for whole sessions only.
 
 Or run the script directly:
 
