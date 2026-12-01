@@ -15,6 +15,7 @@ flowchart TB
     logs["Claude Code session logs"] --> cmd(["/agent-retro:retro"])
     files["Plugin files<br/>marketplace.json · plugin.json<br/>commands/retro.md · scripts/retro.py"] --- cmd
     cmd --> parse["1 Parse this folder"] --> signals["2 Signals"] --> score["3 Score"] --> findings["4 Findings by error kind"] --> report["5 Report"]
+    score --> history[("History file")] --> report
   end
 ```
 
@@ -24,7 +25,9 @@ Everything happens on your machine. `/agent-retro:retro` runs `scripts/retro.py`
 2. **Signals** — count the friction you felt (corrections, interrupts, rejected tool calls), the friction the agent hit (permission denials, tool errors, repeated errors, retries, failed commands), and how the work went: edits the agent later undid, and test runs — which suites were fixed (failing → passing) and which were left failing.
 3. **Score** — turn the signals into a 0–100 score with reasons; see [How the score works](#how-the-score-works).
 4. **Findings** — sort every tool error into a kind (table below), look for patterns across sessions, and attach a concrete fix to each: a CLAUDE.md line, a permission rule, a habit. Fixes name the specifics: which tool is missing, which site is blocked, which Python error keeps coming back.
-5. **Report** — the overall score, the lowest-scoring sessions with their reasons, and the top three fixes.
+5. **Report** — the overall score, the weekly trend, the lowest-scoring sessions with their reasons, and the top three fixes.
+
+Each run also saves a one-line summary per scored session to a local **history file**, so scores outlive Claude Code's log cleanup and the report can show a trend. See [History](#history).
 
 The plugin is four files: `marketplace.json` (so it can be installed from this repo), `plugin.json`, `commands/retro.md` (the command) and `scripts/retro.py` (the analyzer, Python standard library only).
 
@@ -76,6 +79,16 @@ Weights are tuned on real sessions so a typical one lands around 75–85; a clea
 
 <img alt="Slope chart of 22 real sessions: v0.1 scores bunch between 70 and 100; v2 spreads them from 53 to 100, ranking a long session with 27 errors and 2 corrections lowest" src="docs/images/score-v2-dark.png">
 
+## History
+
+Claude Code deletes old session logs (after about 30 days by default), so each run keeps a short summary of every session it scores in `~/.claude/agent-retro/history.jsonl`. That's one JSON line per session and folder; scoring a session again replaces its line.
+
+**What's stored:** session id, folder scored, start and end time, score and score reasons, counts (prompts, corrections, interrupts, tool calls and errors, denials, retries, undone edits, test runs and fixes, tokens), error-kind counts, cost, and whether the session was only partly in the folder.
+
+**What's never stored:** prompt text, session titles, error messages, file contents or file paths.
+
+The report uses it for the weekly average score. The file stays on your machine; `--no-history` skips it for a run and `--forget` deletes it.
+
 ## Install
 
 ```
@@ -90,6 +103,8 @@ Weights are tuned on real sessions so a typical one lands around 75–85; a clea
 /agent-retro:retro --days 30
 /agent-retro:retro --all-projects     # every session, whole
 /agent-retro:retro --session <id>
+/agent-retro:retro --no-history         # don't read or update the history file
+/agent-retro:retro --forget           # delete the history file
 ```
 
 A session that only partly happened in this folder is marked *(part)*: only that part is scored, and its cost is left blank because Claude Code records cost for whole sessions only.

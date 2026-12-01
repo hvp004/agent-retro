@@ -537,6 +537,92 @@ def findings(sessions):
     return out
 
 
+# --- history --------------------------------------------------------------------------------------
+#
+# One line per scored session (per scope) in ~/.claude/agent-retro/history.jsonl, so scores outlive Claude Code's
+# log cleanup and trends can span months. Only numbers and short labels are kept: never prompt text, session
+# titles, error messages or file paths.
+
+HISTORY_VERSION = 1
+HISTORY_COUNTS = ("prompts", "interrupts", "corrections", "tool_calls", "tool_errors", "permission_denials",
+                  "user_rejections", "failed_commands", "retry_loops", "reverted_edits", "test_runs",
+                  "test_runs_failed", "red_to_green", "tests_left_failing", "input_tokens", "output_tokens",
+                  "cache_read_tokens")
+
+
+def default_history_path():
+    return os.path.join(os.path.expanduser("~"), ".claude", "agent-retro", "history.jsonl")
+
+
+def scope_key(scope):
+    return norm_dir(scope) if scope else "*"
+
+
+def history_record(s, scope):
+    """The summary of one scored session that is safe to keep: scores, counts and labels only."""
+    return {
+        "v": HISTORY_VERSION,
+        "session_id": s["session_id"],
+        "scope": scope_key(scope),
+        "start": s["start"].isoformat() if s["start"] else None,
+        "end": s["end"].isoformat() if s["end"] else None,
+        "scored_at": datetime.now(timezone.utc).isoformat(),
+        "score": s["score"],
+        "score_reasons": s.get("score_reasons", []),
+        "counts": {k: s.get(k, 0) for k in HISTORY_COUNTS},
+        "error_kinds": dict(s.get("error_kind_counts", {})),
+        "cost_usd": s.get("cost_usd"),
+        "partial": s.get("partial", False),
+    }
+
+
+def load_history(path):
+    out = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and r.get("session_id"):
+                    out[(r["session_id"], r.get("scope", "*"))] = r
+    except FileNotFoundError:
+        pass
+    return out
+
+
+def save_history(path, sessions, scope):
+    """Add or refresh this run's sessions; keep everything else. Returns the full history."""
+    hist = load_history(path)
+    for x in sessions:
+        r = history_record(x, scope)
+        hist[(r["session_id"], r["scope"])] = r
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        for r in sorted(hist.values(), key=lambda r: (r.get("start") or "", r["session_id"])):
+            f.write(json.dumps(r, separators=(",", ":")) + "\n")
+    os.replace(tmp, path)
+    return hist
+
+
+def weekly_trend(hist, scope, weeks=8):
+    """Average score per week (Monday start) for this scope, oldest first, last `weeks` weeks with sessions."""
+    key = scope_key(scope)
+    by_week = defaultdict(list)
+    for r in hist.values():
+        if r.get("scope") != key or not r.get("start"):
+            continue
+        d = parse_ts(r["start"])
+        if not d:
+            continue
+        monday = (d - timedelta(days=d.weekday())).date().isoformat()
+        by_week[monday].append(r["score"])
+    rows = [{"week": w, "sessions": len(v), "avg_score": round(sum(v) / len(v))} for w, v in sorted(by_week.items())]
+    return rows[-weeks:]
+
+
 # --- driver ------------------------------------------------------------------------------------
 
 def collect(root, cwd, all_projects, days, session_id, exclude=None):
@@ -582,7 +668,7 @@ def to_jsonable(s):
     return r
 
 
-def report(sessions, scope=None):
+def report(sessions, scope=None, hist=None, history_path=None):
     overall = round(sum(x["score"] for x in sessions) / len(sessions)) if sessions else None
     keys = ("prompts", "interrupts", "corrections", "tool_calls", "tool_errors", "permission_denials",
             "user_rejections", "failed_commands", "retry_loops", "input_tokens", "output_tokens", "cache_read_tokens",
@@ -597,6 +683,11 @@ def report(sessions, scope=None):
         "totals": totals,
         "findings": findings(sessions) if sessions else [],
         "sessions": [to_jsonable(x) for x in sessions],
+        "history": None if hist is None else {
+            "path": history_path,
+            "sessions_saved": sum(1 for r in hist.values() if r.get("scope") == scope_key(scope)),
+            "weekly": weekly_trend(hist, scope),
+        },
     }
 
 
@@ -615,6 +706,9 @@ def markdown(rep):
                  f"{x['permission_denials']} | {x['tool_errors']} | {cost} |")
         if x.get("score_reasons"):
             L.append(f"| ↳ {'; '.join(x['score_reasons'])} | | | | | | | |")
+    h = rep.get("history") or {}
+    if len(h.get("weekly") or []) >= 2:
+        L += ["", "Weekly average score: " + " → ".join(f"{w['avg_score']} ({w['week'][5:]})" for w in h["weekly"])]
     t = rep["totals"]
     if t.get("test_runs"):
         L += ["", f"Tests: {t['test_runs']} runs, {t['red_to_green']} failing → passing, "
@@ -636,15 +730,28 @@ def main(argv=None):
                     help="also score the session running this command (skipped by default)")
     ap.add_argument("--root", default=os.path.join(os.path.expanduser("~"), ".claude", "projects"),
                     help="Claude Code projects log folder")
+    ap.add_argument("--history-file", default=default_history_path(),
+                    help="where scored-session summaries are kept (default ~/.claude/agent-retro/history.jsonl)")
+    ap.add_argument("--no-history", action="store_true", help="don't read or update the history file")
+    ap.add_argument("--forget", action="store_true", help="delete the history file and exit")
     a = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    if a.forget:
+        try:
+            os.remove(a.history_file)
+            print(f"Deleted {a.history_file}")
+        except FileNotFoundError:
+            print(f"No history at {a.history_file}")
+        return 0
     if not os.path.isdir(a.root):
         print(f"No Claude Code logs found at {a.root}", file=sys.stderr)
         return 1
     current = None if (a.include_current or a.session) else os.environ.get("CLAUDE_CODE_SESSION_ID")
     scope = None if (a.all_projects or a.session) else native_path(a.cwd)
-    rep = report(collect(a.root, a.cwd, a.all_projects, a.days, a.session, exclude=current), scope)
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+    sessions = collect(a.root, a.cwd, a.all_projects, a.days, a.session, exclude=current)
+    hist = None if a.no_history else save_history(a.history_file, sessions, scope)
+    rep = report(sessions, scope, hist, None if a.no_history else a.history_file)
     print(json.dumps(rep, indent=2) if a.format == "json" else markdown(rep))
     return 0
 
