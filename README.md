@@ -8,7 +8,7 @@ Everything runs locally: a stdlib-only Python script reads `~/.claude/projects/*
 
 ## How it works
 
-<img alt="agent-retro architecture, top down: local Claude Code session logs on top; down the middle the /retro command runs the analyzer through parse, signals, score and findings to the report Claude writes; plugin packaging on the left; planned steps on the right" src="docs/images/architecture-dark.png">
+<img alt="agent-retro architecture, top down: local Claude Code session logs on top; down the middle the /retro command runs the analyzer through parse, signals, score and findings to the report Claude writes; plugin packaging on the left" src="docs/images/architecture-dark.png">
 
 ## What it measures
 
