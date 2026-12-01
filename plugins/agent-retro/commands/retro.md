@@ -13,7 +13,7 @@ allowed-tools: Bash(python3:*), Bash(python:*)
 The JSON above is agent-retro's analysis of the user's local Claude Code session logs. Do not run it again. Turn it into a short retrospective:
 
 - One line with `overall_score` (0–100) and `session_count`.
-- A small table of the sessions: title (or first_prompt), score, prompts, interrupts, corrections, permission_denials, tool_errors, cost_usd.
+- A small table of the sessions, lowest score first: title (or first_prompt), score, the session's `score_reasons` joined with "; ", prompts, cost_usd. Show at most 10 rows; mention how many clean (100) sessions were left out.
 - The top 3 `findings`, each with its concrete fix. Prefer fixes the user can apply right away: a line for CLAUDE.md, a permission rule, a tool to stop using.
 - If there is no JSON or `sessions` is empty, say no sessions matched for this folder and suggest `/agent-retro:retro --days 30` or `--all-projects`.
 
