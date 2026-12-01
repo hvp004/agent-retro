@@ -1,0 +1,19 @@
+{
+  "name": "agent-retro",
+  "owner": {
+    "name": "hvp004"
+  },
+  "metadata": {
+    "description": "Session report cards and retrospectives for Claude Code agents."
+  },
+  "plugins": [
+    {
+      "name": "agent-retro",
+      "source": "./plugins/agent-retro",
+      "description": "Score how your Claude Code sessions actually went — friction, churn, errors, cost — from local logs. Nothing leaves your machine.",
+      "version": "0.1.0",
+      "category": "productivity",
+      "keywords": ["eval", "analytics", "retrospective", "observability", "local-first"]
+    }
+  ]
+}

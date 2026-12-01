@@ -1,0 +1,335 @@
+#!/usr/bin/env python3
+"""agent-retro: score Claude Code sessions from the local JSONL logs in ~/.claude/projects.
+
+Stdlib only. Reads logs, never writes to them, never sends anything over the network.
+
+Usage:
+  retro.py [--cwd PATH | --all-projects] [--days N] [--session ID] [--format md|json] [--root DIR]
+"""
+import argparse
+import json
+import os
+import re
+import sys
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
+
+# --- signals --------------------------------------------------------------------------------
+
+INTERRUPT_RE = re.compile(r"\[Request interrupted by user")
+REJECT_RE = re.compile(r"doesn't want to proceed with this tool use|user rejected|tool use was rejected", re.I)
+DENIED_RE = re.compile(r"Permission for this (action|command) was denied|permission (was )?denied", re.I)
+EXIT_RE = re.compile(r"^Exit code (\d+)", re.M)
+# A user prompt that pushes back on what the agent just did. Heuristic on purpose: cheap, local, explainable.
+CORRECTION_RE = re.compile(
+    r"^\s*(no\b|nope\b|stop\b|wait\b|don'?t\b|do not\b|never\b|wrong\b|that'?s (not|wrong)|not what|"
+    r"undo\b|revert\b|why did you|i said\b|i told you|instead\b)",
+    re.I,
+)
+SYSTEMISH_RE = re.compile(r"^\s*<(system-reminder|command-|local-command|task-notification)", re.I)
+
+
+def project_dir_name(cwd):
+    """Claude Code names a project's log folder after its path with every non-alphanumeric char -> '-'."""
+    return re.sub(r"[^A-Za-z0-9]", "-", cwd)
+
+
+def parse_ts(s):
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+
+
+def text_of(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        out = []
+        for b in content:
+            if isinstance(b, dict):
+                if b.get("type") == "text":
+                    out.append(b.get("text", ""))
+                elif b.get("type") == "tool_result":
+                    out.append(text_of(b.get("content")))
+            elif isinstance(b, str):
+                out.append(b)
+        return "\n".join(out)
+    return ""
+
+
+def snippet(s, n=80):
+    s = " ".join((s or "").split())
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+# --- per-session analysis -------------------------------------------------------------------
+
+def analyze_session(path):
+    s = {
+        "session_id": os.path.splitext(os.path.basename(path))[0],
+        "title": None, "first_prompt": None, "start": None, "end": None,
+        "prompts": 0, "interrupts": 0, "corrections": 0, "correction_snippets": [],
+        "tool_calls": 0, "tool_errors": 0, "permission_denials": 0, "user_rejections": 0,
+        "failed_commands": 0, "retry_loops": 0,
+        "tools": Counter(), "tool_error_by_tool": Counter(), "error_samples": Counter(),
+        "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cost_usd": None,
+        "lines_added": 0, "lines_removed": 0, "models": Counter(), "sidechain_tool_calls": 0,
+    }
+    tool_names = {}          # tool_use_id -> (name, input-json)
+    seen_msg_ids = set()     # assistant messages can be split across several log lines
+    last_failed_call = None  # (name, input) of the previous failed call, for retry-loop detection
+
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            t = d.get("type")
+            ts = parse_ts(d.get("timestamp"))
+            if ts:
+                s["start"] = min(s["start"], ts) if s["start"] else ts
+                s["end"] = max(s["end"], ts) if s["end"] else ts
+
+            if t == "ai-title" and d.get("aiTitle"):
+                s["title"] = d["aiTitle"]
+            elif t == "cost-state":
+                s["cost_usd"] = d.get("totalCostUSD", s["cost_usd"])
+                s["lines_added"] = d.get("totalLinesAdded", s["lines_added"]) or 0
+                s["lines_removed"] = d.get("totalLinesRemoved", s["lines_removed"]) or 0
+
+            msg = d.get("message")
+            if not isinstance(msg, dict):
+                continue
+            side = bool(d.get("isSidechain"))
+            content = msg.get("content")
+
+            if t == "assistant":
+                mid = msg.get("id")
+                u = msg.get("usage") or {}
+                if mid and mid not in seen_msg_ids:
+                    seen_msg_ids.add(mid)
+                    s["input_tokens"] += (u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0)
+                    s["cache_read_tokens"] += u.get("cache_read_input_tokens") or 0
+                    s["output_tokens"] += u.get("output_tokens") or 0
+                    if msg.get("model"):
+                        s["models"][msg["model"]] += 1
+                for b in content if isinstance(content, list) else []:
+                    if isinstance(b, dict) and b.get("type") == "tool_use":
+                        name = b.get("name", "?")
+                        tool_names[b.get("id")] = (name, json.dumps(b.get("input"), sort_keys=True)[:500])
+                        if side:
+                            s["sidechain_tool_calls"] += 1
+                        else:
+                            s["tool_calls"] += 1
+                            s["tools"][name] += 1
+
+            elif t == "user":
+                blocks = content if isinstance(content, list) else [content]
+                results = [b for b in blocks if isinstance(b, dict) and b.get("type") == "tool_result"]
+                if results:
+                    for r in results:
+                        body = text_of(r.get("content"))
+                        name, inp = tool_names.get(r.get("tool_use_id"), ("?", ""))
+                        if INTERRUPT_RE.search(body) and not side:
+                            s["interrupts"] += 1
+                        if not r.get("is_error"):
+                            last_failed_call = None
+                            continue
+                        if side:
+                            continue
+                        s["tool_errors"] += 1
+                        s["tool_error_by_tool"][name] += 1
+                        if REJECT_RE.search(body):
+                            s["user_rejections"] += 1
+                        elif DENIED_RE.search(body):
+                            s["permission_denials"] += 1
+                        m = EXIT_RE.search(body)
+                        if m and m.group(1) != "0":
+                            s["failed_commands"] += 1
+                        s["error_samples"][f"{name}: {snippet(body, 90)}"] += 1
+                        if last_failed_call == (name, inp):
+                            s["retry_loops"] += 1
+                        last_failed_call = (name, inp)
+                    continue
+
+                txt = text_of(content)
+                if side or not txt.strip():
+                    continue
+                if INTERRUPT_RE.search(txt):
+                    s["interrupts"] += 1
+                    continue
+                if SYSTEMISH_RE.match(txt) or d.get("isMeta"):
+                    continue
+                s["prompts"] += 1
+                if s["first_prompt"] is None:
+                    s["first_prompt"] = snippet(txt, 70)
+                elif CORRECTION_RE.match(txt):
+                    s["corrections"] += 1
+                    if len(s["correction_snippets"]) < 3:
+                        s["correction_snippets"].append(snippet(txt, 70))
+    s["score"] = score(s)
+    return s
+
+
+def score(s):
+    """0-100. Starts at 100 and loses points for friction relative to how much work happened."""
+    work = max(s["prompts"], 1)
+    calls = max(s["tool_calls"], 1)
+    penalty = (
+        12 * s["interrupts"] / work
+        + 15 * s["corrections"] / work
+        + 10 * s["user_rejections"] / work
+        + 25 * s["permission_denials"] / calls
+        + 30 * (s["tool_errors"] - s["permission_denials"] - s["user_rejections"]) / calls
+        + 6 * s["retry_loops"]
+    )
+    return max(0, round(100 - min(100, penalty * 4)))
+
+
+# --- cross-session findings -------------------------------------------------------------------
+
+def findings(sessions):
+    out = []
+    tot = lambda k: sum(x[k] for x in sessions)
+    calls = max(tot("tool_calls"), 1)
+    err_by_tool = Counter()
+    samples = Counter()
+    for x in sessions:
+        err_by_tool.update(x["tool_error_by_tool"])
+        samples.update(x["error_samples"])
+
+    if tot("permission_denials") >= 3:
+        out.append({
+            "issue": f"{tot('permission_denials')} tool calls were blocked by permission checks.",
+            "fix": "If these were safe, allow them once in .claude/settings.json (permissions.allow) so the agent stops "
+                   "planning around them; if not, add a CLAUDE.md line telling the agent not to attempt them.",
+        })
+    for name, n in err_by_tool.most_common(3):
+        uses = sum(x["tools"][name] for x in sessions) or 1
+        if n >= 3 and n / uses >= 0.15:
+            top = [k for k, _ in samples.most_common(30) if k.startswith(name + ":")][:1]
+            out.append({
+                "issue": f"{name} failed {n} of {uses} times ({n / uses:.0%}).",
+                "example": top[0] if top else None,
+                "fix": f"Look at why {name} keeps failing (wrong shell syntax, missing tool, bad paths) and state the "
+                       f"right way in CLAUDE.md so the agent gets it right first time.",
+            })
+    if tot("retry_loops") >= 2:
+        out.append({
+            "issue": f"The agent repeated an identical failing call {tot('retry_loops')} times.",
+            "fix": "Add a CLAUDE.md rule: after a failed command, read the error and change the approach instead of retrying as-is.",
+        })
+    if tot("corrections") >= 3:
+        snips = [c for x in sessions for c in x["correction_snippets"]][:3]
+        out.append({
+            "issue": f"You pushed back on the agent {tot('corrections')} times.",
+            "examples": snips,
+            "fix": "Turn repeated corrections into standing rules (CLAUDE.md or memory) so you don't have to say them again.",
+        })
+    if tot("interrupts") >= 3:
+        out.append({
+            "issue": f"You interrupted the agent {tot('interrupts')} times.",
+            "fix": "Interrupts usually mean the agent went off in the wrong direction; ask for a short plan before larger tasks.",
+        })
+    if not out:
+        out.append({"issue": "No recurring friction found.", "fix": "Nothing to change — keep going."})
+    return out
+
+
+# --- driver ------------------------------------------------------------------------------------
+
+def collect(root, cwd, all_projects, days, session_id):
+    dirs = []
+    if all_projects:
+        dirs = [os.path.join(root, d) for d in sorted(os.listdir(root)) if os.path.isdir(os.path.join(root, d))]
+    else:
+        d = os.path.join(root, project_dir_name(cwd))
+        if os.path.isdir(d):
+            dirs = [d]
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    out = []
+    for d in dirs:
+        for fn in os.listdir(d):
+            if not fn.endswith(".jsonl"):
+                continue
+            if session_id and not fn.startswith(session_id):
+                continue
+            p = os.path.join(d, fn)
+            if not session_id and datetime.fromtimestamp(os.path.getmtime(p), timezone.utc) < cutoff:
+                continue
+            s = analyze_session(p)
+            if s["prompts"] == 0:
+                continue
+            s["project"] = os.path.basename(d)
+            out.append(s)
+    out.sort(key=lambda x: x["start"] or datetime.min.replace(tzinfo=timezone.utc))
+    return out
+
+
+def to_jsonable(s):
+    r = dict(s)
+    for k in ("tools", "tool_error_by_tool", "error_samples", "models"):
+        r[k] = dict(r[k].most_common(8))
+    for k in ("start", "end"):
+        r[k] = r[k].isoformat() if r[k] else None
+    r["duration_min"] = round((s["end"] - s["start"]).total_seconds() / 60, 1) if s["start"] and s["end"] else None
+    return r
+
+
+def report(sessions):
+    overall = round(sum(x["score"] for x in sessions) / len(sessions)) if sessions else None
+    keys = ("prompts", "interrupts", "corrections", "tool_calls", "tool_errors", "permission_denials",
+            "user_rejections", "failed_commands", "retry_loops", "input_tokens", "output_tokens", "cache_read_tokens")
+    totals = {k: sum(x[k] for x in sessions) for k in keys}
+    totals["cost_usd"] = round(sum(x["cost_usd"] or 0 for x in sessions), 4)
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "overall_score": overall,
+        "session_count": len(sessions),
+        "totals": totals,
+        "findings": findings(sessions) if sessions else [],
+        "sessions": [to_jsonable(x) for x in sessions],
+    }
+
+
+def markdown(rep):
+    if not rep["sessions"]:
+        return "No sessions matched. Try `--days 30` or `--all-projects`."
+    L = [f"# agent-retro — score {rep['overall_score']}/100 over {rep['session_count']} sessions", "",
+         "| Session | Score | Prompts | Interrupts | Corrections | Denied | Tool errors | Cost |",
+         "|---|---:|---:|---:|---:|---:|---:|---:|"]
+    for x in rep["sessions"]:
+        name = (x["title"] or x["first_prompt"] or x["session_id"][:8]).replace("|", "/")
+        cost = f"${x['cost_usd']:.2f}" if x["cost_usd"] is not None else "—"
+        L.append(f"| {name} | {x['score']} | {x['prompts']} | {x['interrupts']} | {x['corrections']} | "
+                 f"{x['permission_denials']} | {x['tool_errors']} | {cost} |")
+    L += ["", "## Findings", ""]
+    for f in rep["findings"]:
+        L.append(f"- **{f['issue']}** {f['fix']}")
+    return "\n".join(L)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--cwd", default=os.getcwd(), help="project directory whose sessions to score (default: current)")
+    ap.add_argument("--all-projects", action="store_true", help="score sessions from every project")
+    ap.add_argument("--days", type=int, default=7, help="only sessions active in the last N days (default 7)")
+    ap.add_argument("--session", help="score one session by id (prefix ok)")
+    ap.add_argument("--format", choices=("md", "json"), default="md")
+    ap.add_argument("--root", default=os.path.join(os.path.expanduser("~"), ".claude", "projects"),
+                    help="Claude Code projects log folder")
+    a = ap.parse_args(argv)
+    if not os.path.isdir(a.root):
+        print(f"No Claude Code logs found at {a.root}", file=sys.stderr)
+        return 1
+    rep = report(collect(a.root, a.cwd, a.all_projects, a.days, a.session))
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    print(json.dumps(rep, indent=2) if a.format == "json" else markdown(rep))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
