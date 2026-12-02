@@ -10,10 +10,16 @@
     {
       "name": "agent-retro",
       "source": "./plugins/agent-retro",
-      "description": "Score how your Claude Code sessions actually went — friction, churn, errors, cost — from local logs. Nothing leaves your machine.",
-      "version": "0.1.0",
+      "description": "Session report cards for Claude Code: scores your sessions from local logs, shows what friction cost, and adds the fixes you pick to CLAUDE.md. Nothing leaves your machine.",
+      "version": "0.2.0",
       "category": "productivity",
-      "keywords": ["eval", "analytics", "retrospective", "observability", "local-first"]
+      "keywords": [
+        "eval",
+        "analytics",
+        "retrospective",
+        "observability",
+        "local-first"
+      ]
     }
   ]
 }

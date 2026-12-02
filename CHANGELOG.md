@@ -1,0 +1,24 @@
+# Changelog
+
+## 0.2.0 — 2026-12-02
+
+The first public release.
+
+### Commands
+- **`/agent-retro:retro`** scores your recent Claude Code sessions from the local logs and writes a short retrospective: overall score, weekly trend, the lowest-scoring sessions with their reasons, what friction cost, test progress, and the top fixes. It never edits anything. ([#1](https://github.com/hvp004/agent-retro/pull/1), [#2](https://github.com/hvp004/agent-retro/pull/2))
+- **`/agent-retro:apply`** turns the top findings into one-line CLAUDE.md instructions. You tick the ones you want in a dialog and choose this project or every project; only those lines are added, and the diff is shown. Permission findings are listed for review, never auto-allowed. ([#9](https://github.com/hvp004/agent-retro/pull/9))
+
+### Scoring and signals
+- Scores 0–100 that weigh your friction (corrections, interrupts, rejected calls) above errors the agent recovered from, with priors so short sessions aren't punished, and the reasons behind every point lost. ([#3](https://github.com/hvp004/agent-retro/pull/3))
+- Tool errors sorted into eight kinds, each with a specific fix that names the details: shell quoting, edit mismatch, missing tool or package, blocked website, path not found, Python crash, wrong arguments, blocked command. ([#4](https://github.com/hvp004/agent-retro/pull/4))
+- Scores the work done in the current folder, wherever the session started. ([#5](https://github.com/hvp004/agent-retro/pull/5))
+- Edits the agent later undid, and test runs: suites fixed (failing → passing) and suites left failing. ([#6](https://github.com/hvp004/agent-retro/pull/6))
+- What friction cost: extra requests, tokens and API-equivalent dollars per problem. Also before/after for every rule added with `apply`. See [docs/MEASUREMENT.md](docs/MEASUREMENT.md). ([#10](https://github.com/hvp004/agent-retro/pull/10))
+
+### Reports and history
+- A local history file keeps one line per scored session (numbers only, never prompt text, titles or error messages), so scores outlive Claude Code's log cleanup and show a weekly trend. `--no-history` skips it; `--forget` deletes it. ([#7](https://github.com/hvp004/agent-retro/pull/7))
+- `--html` writes a self-contained report page: charts drawn as inline SVG, nothing loaded from the internet, dark and light themes. ([#8](https://github.com/hvp004/agent-retro/pull/8))
+
+## 0.1.0 — 2026-12-01
+
+Initial skeleton: marketplace and plugin manifests, the first `/retro` command and analyzer. Never released.

@@ -1,7 +1,7 @@
 {
   "name": "agent-retro",
-  "version": "0.1.0",
-  "description": "Session report cards for Claude Code: friction, churn, errors and cost scored from your local session logs.",
+  "version": "0.2.0",
+  "description": "Session report cards for Claude Code: scores your sessions from local logs, shows what friction cost, and adds the fixes you pick to CLAUDE.md. Nothing leaves your machine.",
   "author": {
     "name": "hvp004",
     "url": "https://github.com/hvp004"
@@ -9,5 +9,11 @@
   "homepage": "https://github.com/hvp004/agent-retro",
   "repository": "https://github.com/hvp004/agent-retro",
   "license": "MIT",
-  "keywords": ["eval", "analytics", "retrospective", "observability", "local-first"]
+  "keywords": [
+    "eval",
+    "analytics",
+    "retrospective",
+    "observability",
+    "local-first"
+  ]
 }
