@@ -7,8 +7,12 @@
     "name": "Harsh Pandya",
     "url": "https://github.com/hvp004"
   },
-  "homepage": "https://github.com/hvp004/agent-retro",
+  "homepage": "https://github.com/hvp004",
   "repository": "https://github.com/hvp004/agent-retro",
+  "documentationUrl": "https://github.com/hvp004/agent-retro#readme",
+  "supportUrl": "https://github.com/hvp004/agent-retro/issues",
+  "privacyPolicyUrl": "https://github.com/hvp004/agent-retro#privacy",
+  "icon": "./.claude-plugin/icon.png",
   "license": "MIT",
   "keywords": [
     "eval",
