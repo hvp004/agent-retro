@@ -31,16 +31,12 @@ Coding agents repeat the same mistakes: a script that won't parse, a tool that i
 
 ## Results
 
-On the author's own 24 sessions over two weeks (2,735 requests to Claude):
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/results-dark.png">
+  <img alt="Measured on the author's own 24 sessions over two weeks (2,735 requests to Claude): 96 recurring problems, 97% sorted into a kind with a specific fix; 4.1% of all requests spent recovering (113 extra); 7.7% of output tokens wasted (235k, about $7.33 API-equivalent); 6.6k tokens per incident for shell-quoting breaks, the costliest. Bar chart of output tokens wasted by problem: shell quoting broke 85.7k, Python script crashed 43.0k, edit didn't match the file 38.7k, your corrections 24.1k, missing tool or package 19.6k, everything else 24.0k." src="docs/images/results-light.png">
+</picture>
 
-| | |
-|---|---|
-| **96** recurring problems found | 97% sorted into a named kind, each with a specific fix |
-| **4.1%** of all requests | spent recovering from them (113 extra requests) |
-| **7.7%** of output tokens | wasted (235k tokens, ≈ $7.33 API-equivalent) |
-| **Most expensive per incident** | shell-quoting breaks: about 6,600 output tokens each |
-
-[docs/MEASUREMENT.md](docs/MEASUREMENT.md) shows the full breakdown and exactly how it's counted.
+The author's own 24 sessions over two weeks: **96** recurring problems, **4.1%** of requests and **7.7%** of output tokens spent recovering from them (≈ $7.33 API-equivalent). [docs/MEASUREMENT.md](docs/MEASUREMENT.md) shows the full breakdown and exactly how it's counted.
 
 ## Quickstart
 
