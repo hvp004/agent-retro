@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A README in the plugin folder, as the directory's pre-submission checklist asks: what Retro does, install, both commands, and what it runs, reads, writes and sends.
+- `.gitattributes` removed: the checklist stops validation on content-rewriting attributes such as `eol`. Every file is already committed with LF line endings.
+
 ## 0.2.1 — 2026-12-02
 
 - The plugin is listed as **Retro** (`displayName`), and its author is Harsh Pandya with a link to GitHub.
