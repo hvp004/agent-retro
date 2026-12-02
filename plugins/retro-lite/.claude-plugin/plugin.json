@@ -1,0 +1,24 @@
+{
+  "name": "retro-lite",
+  "displayName": "Retro Lite",
+  "version": "0.1.0",
+  "description": "Find the mistakes your coding agent keeps repeating in recent Claude Code sessions, and add the CLAUDE.md rules you pick. Instructions only; nothing leaves your machine.",
+  "author": {
+    "name": "Harsh Pandya",
+    "url": "https://github.com/hvp004"
+  },
+  "homepage": "https://github.com/hvp004",
+  "repository": "https://github.com/hvp004/agent-retro",
+  "documentationUrl": "https://github.com/hvp004/agent-retro/tree/main/plugins/retro-lite#readme",
+  "supportUrl": "https://github.com/hvp004/agent-retro/issues",
+  "privacyPolicyUrl": "https://github.com/hvp004/agent-retro/tree/main/plugins/retro-lite#what-it-reads-writes-and-sends",
+  "icon": "./.claude-plugin/icon.png",
+  "license": "MIT",
+  "keywords": [
+    "retrospective",
+    "claude-md",
+    "coding-agents",
+    "productivity",
+    "instructions-only"
+  ]
+}

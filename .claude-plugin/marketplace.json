@@ -20,6 +20,20 @@
         "observability",
         "local-first"
       ]
+    },
+    {
+      "name": "retro-lite",
+      "source": "./plugins/retro-lite",
+      "description": "Find the mistakes your coding agent keeps repeating in recent Claude Code sessions, and add the CLAUDE.md rules you pick. Instructions only; nothing leaves your machine.",
+      "version": "0.1.0",
+      "category": "productivity",
+      "keywords": [
+        "retrospective",
+        "claude-md",
+        "coding-agents",
+        "productivity",
+        "instructions-only"
+      ]
     }
   ]
 }
