@@ -810,6 +810,11 @@ def waste_summary(sessions):
     }
 
 
+# Rule kinds whose problem is a session count rather than an error kind -> the history count that measures it.
+COUNTED_SIGNALS = {"corrections": "corrections", "interrupts": "interrupts", "reverted_edits": "reverted_edits",
+                   "retry_loops": "retry_loops", "tests_left_failing": "tests_left_failing",
+                   "permission_denials": "permission_denials"}
+
 APPLIED_RE = re.compile(r"^##\s+From agent-retro \((\d{4}-\d{2}-\d{2})\)\s*$")
 
 
@@ -846,8 +851,9 @@ def rules_effect(hist, scope, cwd, min_after=3):
             if not rs:
                 return None
             n = len(rs)
-            if kind == "corrections":
-                events = sum(r["counts"].get("corrections", 0) for r in rs)
+            if kind in COUNTED_SIGNALS:
+                # not an error kind: corrections, interrupts, undone edits, retries... live in the session counts
+                events = sum((r.get("counts") or {}).get(COUNTED_SIGNALS[kind], 0) for r in rs)
             else:
                 events = sum((r.get("error_kinds") or {}).get(kind, 0) for r in rs)
             wasted = sum(((r.get("waste") or {}).get(kind) or {}).get("output_tokens", 0) for r in rs)
