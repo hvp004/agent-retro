@@ -8,7 +8,7 @@
 session scores · error kinds · token-waste measurement · CLAUDE.md fixes · before/after tracking
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-blue)
+![Version 0.2.1](https://img.shields.io/badge/version-0.2.1-blue)
 ![Python standard library only](https://img.shields.io/badge/python-stdlib%20only-3776AB?logo=python&logoColor=white)
 ![Tests: 85 passing](https://img.shields.io/badge/tests-85%20passing-success)
 ![No network](https://img.shields.io/badge/network-none-success)
@@ -147,6 +147,10 @@ claude plugin validate ./plugins/agent-retro --strict
 
 - Golden-task regression evals: replay fixed tasks after changing CLAUDE.md, skills or models, and compare
 - Which skills and MCP tools actually get used, and what their descriptions cost in context
+
+## Author
+
+Built by **Harsh Pandya**: [GitHub @hvp004](https://github.com/hvp004).
 
 ## License
 
