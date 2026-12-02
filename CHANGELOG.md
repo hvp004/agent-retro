@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 — 2026-12-02
 
+- The plugin is listed as **Retro** (`displayName`), and its author is Harsh Pandya with a link to GitHub.
 - The HTML report's "What friction cost" section opens with a summary card: recurring problems, share of requests and output tokens spent recovering, the costliest problem per incident, and a bar chart of output tokens wasted by problem.
 - Runs of `/agent-retro:apply` are no longer scored as work, the same as `/agent-retro:retro` runs.
 - README: Retro title, results card from a real report, images that follow the GitHub theme, and reference material moved to [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).

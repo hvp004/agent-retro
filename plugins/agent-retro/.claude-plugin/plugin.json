@@ -1,9 +1,10 @@
 {
   "name": "agent-retro",
-  "version": "0.2.0",
+  "displayName": "Retro",
+  "version": "0.2.1",
   "description": "Session report cards for Claude Code: scores your sessions from local logs, shows what friction cost, and adds the fixes you pick to CLAUDE.md. Nothing leaves your machine.",
   "author": {
-    "name": "hvp004",
+    "name": "Harsh Pandya",
     "url": "https://github.com/hvp004"
   },
   "homepage": "https://github.com/hvp004/agent-retro",
