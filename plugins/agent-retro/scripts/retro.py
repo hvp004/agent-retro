@@ -246,6 +246,7 @@ def analyze_session(path, scope=None):
         "lines_added": 0, "lines_removed": 0, "models": Counter(), "sidechain_tool_calls": 0,
         "partial": False, "scope_share": 1.0, "retro_runs": 0,
         "reverted_edits": 0, "test_runs": 0, "test_runs_failed": 0, "red_to_green": 0, "tests_left_failing": 0,
+        "requests": 0, "context_tokens": 0, "waste": {},
     }
     tool_names = {}          # tool_use_id -> (name, input-json)
     seen_msg_ids = set()     # assistant messages can be split across several log lines
@@ -255,6 +256,11 @@ def analyze_session(path, scope=None):
     edits_done = defaultdict(list)   # file -> [(old_string, new_string)] of edits that succeeded
     test_state = {}          # test runner -> "pass" / "fail" of its latest run with a readable verdict
     lines_total = lines_here = 0
+    msg_usage = {}           # assistant message id -> (output tokens, context tokens sent)
+    call_msg = {}            # tool_use_id -> assistant message id that made the call
+    calls_in_msg = Counter() # assistant message id -> number of tool calls in it
+    pending = []             # (kind, share): failed calls whose recovery request hasn't been seen yet
+    turn_reqs = []           # (output, context) of requests since the user's last prompt
 
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
@@ -295,6 +301,17 @@ def analyze_session(path, scope=None):
                     continue
                 mid = msg.get("id")
                 u = msg.get("usage") or {}
+                if mid and mid not in seen_msg_ids and not side:
+                    out_t = u.get("output_tokens") or 0
+                    ctx_t = ((u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0)
+                             + (u.get("cache_read_input_tokens") or 0))
+                    msg_usage[mid] = (out_t, ctx_t)
+                    s["requests"] += 1
+                    s["context_tokens"] += ctx_t
+                    turn_reqs.append((out_t, ctx_t))
+                    for kind, share in pending:      # this request exists to read the error and recover
+                        add_waste(s, kind, req=share, out=out_t * share, ctx=ctx_t * share)
+                    pending = []
                 if mid and mid not in seen_msg_ids:
                     seen_msg_ids.add(mid)
                     s["input_tokens"] += (u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0)
@@ -306,6 +323,9 @@ def analyze_session(path, scope=None):
                     if isinstance(b, dict) and b.get("type") == "tool_use":
                         name = b.get("name", "?")
                         tool_names[b.get("id")] = (name, json.dumps(b.get("input"), sort_keys=True)[:500], True)
+                        if not side:
+                            call_msg[b.get("id")] = mid
+                            calls_in_msg[mid] += 1
                         if name in ("Edit", "Bash", "PowerShell") and isinstance(b.get("input"), dict):
                             call_inputs[b.get("id")] = b["input"]
                         if side:
@@ -348,6 +368,10 @@ def analyze_session(path, scope=None):
                             s["error_keys"][error_key(name, body)] += 1
                             kind, detail = classify_error(body)
                             s["error_kind_counts"][kind] += 1
+                            cm = call_msg.get(r.get("tool_use_id"))
+                            own = msg_usage.get(cm, (0, 0))[0] / max(calls_in_msg[cm], 1) if cm else 0
+                            add_waste(s, kind, events=1, out=own)    # writing the call that failed
+                            pending.append((kind, 1 / len(results)))  # shared if results came back together
                             if detail:
                                 s["error_kind_details"][kind][detail] += 1
                         if last_failed_call == (name, inp):
@@ -370,9 +394,15 @@ def analyze_session(path, scope=None):
                     s["first_prompt"] = snippet(txt, 70)
                 elif CORRECTION_RE.match(txt):
                     s["corrections"] += 1
+                    # upper bound: everything since the previous prompt is the work you pushed back on
+                    add_waste(s, "corrections", events=1, req=len(turn_reqs),
+                              out=sum(o for o, _ in turn_reqs), ctx=sum(c for _, c in turn_reqs))
                     if len(s["correction_snippets"]) < 3:
                         s["correction_snippets"].append(snippet(txt, 70))
+                turn_reqs = []
     s["tests_left_failing"] = sum(1 for v in test_state.values() if v == "fail")
+    s["waste"] = {k: {kk: round(vv, 1) if isinstance(vv, float) else vv for kk, vv in v.items()}
+                  for k, v in s["waste"].items()}
     if scope is not None and lines_total:
         s["scope_share"] = round(lines_here / lines_total, 2)
         s["partial"] = 0 < lines_here < lines_total
@@ -550,7 +580,7 @@ HISTORY_VERSION = 1
 HISTORY_COUNTS = ("prompts", "interrupts", "corrections", "tool_calls", "tool_errors", "permission_denials",
                   "user_rejections", "failed_commands", "retry_loops", "reverted_edits", "test_runs",
                   "test_runs_failed", "red_to_green", "tests_left_failing", "input_tokens", "output_tokens",
-                  "cache_read_tokens")
+                  "cache_read_tokens", "requests", "context_tokens")
 
 
 def default_history_path():
@@ -573,6 +603,7 @@ def history_record(s, scope):
         "score": s["score"],
         "score_reasons": s.get("score_reasons", []),
         "counts": {k: s.get(k, 0) for k in HISTORY_COUNTS},
+        "waste": s.get("waste") or {},
         "error_kinds": dict(s.get("error_kind_counts", {})),
         "cost_usd": s.get("cost_usd"),
         "partial": s.get("partial", False),
@@ -731,6 +762,110 @@ def write_rules(path, lines):
     return {"path": path, "added": added, "skipped_already_there": skipped, "diff": diff}
 
 
+# --- what friction cost ----------------------------------------------------------------------------
+#
+# For each failed tool call: the output tokens spent writing that call (its share of the request that made it),
+# plus the next request, which exists only to read the error and recover: its output tokens and the context it
+# re-sends (mostly cached). If several results came back together, each failure gets its share. For each
+# correction: every request since your previous prompt (an upper bound: part of that work may have been kept).
+# Dollars are API-equivalent: each session's own cost per request, or the median across sessions.
+
+def add_waste(s, kind, events=0, req=0.0, out=0.0, ctx=0.0):
+    w = s["waste"].setdefault(kind, {"events": 0, "extra_requests": 0.0, "output_tokens": 0.0, "context_tokens": 0.0})
+    w["events"] += events
+    w["extra_requests"] += req
+    w["output_tokens"] += out
+    w["context_tokens"] += ctx
+
+
+def waste_summary(sessions):
+    """Waste per kind across sessions, with API-equivalent dollars and its share of all usage."""
+    rates = [x["cost_usd"] / x["requests"] for x in sessions if x.get("cost_usd") and x.get("requests")]
+    median_rate = sorted(rates)[len(rates) // 2] if rates else None
+    kinds = {}
+    for x in sessions:
+        rate = (x["cost_usd"] / x["requests"]) if x.get("cost_usd") and x.get("requests") else median_rate
+        for k, w in (x.get("waste") or {}).items():
+            t = kinds.setdefault(k, {"events": 0, "extra_requests": 0.0, "output_tokens": 0.0, "context_tokens": 0.0,
+                                     "usd": 0.0})
+            for f in ("events", "extra_requests", "output_tokens", "context_tokens"):
+                t[f] += w.get(f, 0)
+            if rate:
+                t["usd"] += rate * w.get("extra_requests", 0)
+    all_req = sum(x.get("requests", 0) for x in sessions)
+    all_out = sum(x.get("output_tokens", 0) for x in sessions)
+    all_ctx = sum(x.get("context_tokens", 0) for x in sessions)
+    tot = {f: sum(t[f] for t in kinds.values()) for f in ("events", "extra_requests", "output_tokens",
+                                                            "context_tokens", "usd")}
+    share = lambda a, b: round(100 * a / b, 1) if b else None
+    rnd = lambda d: {k: (round(v, 2) if k == "usd" else round(v) if isinstance(v, float) else v) for k, v in d.items()}
+    return {
+        "by_kind": {k: rnd(v) for k, v in sorted(kinds.items(), key=lambda kv: -kv[1]["extra_requests"])},
+        "total": rnd(tot),
+        "share_pct": {"requests": share(tot["extra_requests"], all_req), "output_tokens": share(tot["output_tokens"], all_out),
+                      "context_tokens": share(tot["context_tokens"], all_ctx)},
+        "usd_per_request_median": round(median_rate, 4) if median_rate else None,
+        "all": {"requests": all_req, "output_tokens": all_out, "context_tokens": all_ctx},
+    }
+
+
+APPLIED_RE = re.compile(r"^##\s+From agent-retro \((\d{4}-\d{2}-\d{2})\)\s*$")
+
+
+def applied_rules(paths):
+    """Lines that /agent-retro:apply added, with the date of their heading and the finding kind they address."""
+    out = []
+    for where, path in paths.items():
+        date = None
+        for line in _read(path).splitlines():
+            m = APPLIED_RE.match(line.strip())
+            if m:
+                date = m.group(1)
+                continue
+            if line.startswith("#"):
+                date = None
+            elif date and line.lstrip().startswith("- "):
+                text = line.strip()[2:].strip()
+                kind = next((k for k, tmpl in RULES.items()
+                             if _norm(text).startswith(_norm(tmpl.split("{names}")[0])[:40])), "corrections")
+                out.append({"where": where, "date": date, "kind": kind, "line": text})
+    return out
+
+
+def rules_effect(hist, scope, cwd, min_after=3):
+    """For each applied rule: how often its problem happened per session before and after it was added."""
+    key = scope_key(scope)
+    entries = [r for r in hist.values() if r.get("scope") == key and r.get("start")]
+    out = []
+    for rule in applied_rules(rule_targets(cwd)):
+        before = [r for r in entries if r["start"][:10] < rule["date"]]
+        after = [r for r in entries if r["start"][:10] >= rule["date"]]
+
+        def stats(rs, kind=rule["kind"]):
+            if not rs:
+                return None
+            n = len(rs)
+            if kind == "corrections":
+                events = sum(r["counts"].get("corrections", 0) for r in rs)
+            else:
+                events = sum((r.get("error_kinds") or {}).get(kind, 0) for r in rs)
+            wasted = sum(((r.get("waste") or {}).get(kind) or {}).get("output_tokens", 0) for r in rs)
+            return {"sessions": n, "per_session": round(events / n, 2),
+                    "wasted_output_tokens_per_session": round(wasted / n)}
+
+        b, a = stats(before), stats(after)
+        if not b or not a or a["sessions"] < min_after:
+            verdict = "too early"
+        elif a["per_session"] < b["per_session"] * 0.8:
+            verdict = "fewer"
+        elif a["per_session"] > b["per_session"] * 1.2:
+            verdict = "more"
+        else:
+            verdict = "about the same"
+        out.append({**rule, "before": b, "after": a, "verdict": verdict})
+    return out
+
+
 # --- driver ------------------------------------------------------------------------------------
 
 def collect(root, cwd, all_projects, days, session_id, exclude=None):
@@ -790,6 +925,7 @@ def report(sessions, scope=None, hist=None, history_path=None):
         "session_count": len(sessions),
         "totals": totals,
         "findings": findings(sessions) if sessions else [],
+        "waste": waste_summary(sessions),
         "sessions": [to_jsonable(x) for x in sessions],
         "history": None if hist is None else {
             "path": history_path,
@@ -819,6 +955,15 @@ def markdown(rep):
         L.insert(1, f"HTML report: {rep['html_report']}")
     if len(h.get("weekly") or []) >= 2:
         L += ["", "Weekly average score: " + " → ".join(f"{w['avg_score']} ({w['week'][5:]})" for w in h["weekly"])]
+    w = rep.get("waste") or {}
+    if (w.get("total") or {}).get("extra_requests"):
+        tw, sh = w["total"], w["share_pct"]
+        L += ["", f"What friction cost: {tw['extra_requests']} extra requests ({sh['requests']}% of all), "
+                  f"{tw['output_tokens']:,} output tokens ({sh['output_tokens']}%), ≈ ${tw['usd']:.2f} API-equivalent."]
+    for e in rep.get("rules_effect") or []:
+        b, a = e["before"] or {}, e["after"] or {}
+        L += [f"- Rule added {e['date']} ({e['kind']}): {b.get('per_session', '—')} → {a.get('per_session', '—')} "
+              f"per session — {e['verdict']}"]
     t = rep["totals"]
     if t.get("test_runs"):
         L += ["", f"Tests: {t['test_runs']} runs, {t['red_to_green']} failing → passing, "
@@ -898,6 +1043,7 @@ def main(argv=None):
     sessions = collect(a.root, a.cwd, a.all_projects, a.days, a.session, exclude=current)
     hist = None if a.no_history else save_history(a.history_file, sessions, scope)
     rep = report(sessions, scope, hist, None if a.no_history else a.history_file)
+    rep["rules_effect"] = rules_effect(hist, scope, a.cwd) if hist is not None else []
     if a.proposals:
         props = proposals(rep, a.cwd)
         os.makedirs(os.path.dirname(snapshot), exist_ok=True)

@@ -123,6 +123,47 @@ def kinds_svg(kinds, labels):
     return "".join(out)
 
 
+EXTRA_LABELS = {"corrections": "Your corrections (upper bound)", "interrupts": "Interrupts"}
+
+
+def waste_html(w, labels):
+    """What friction cost: a table per kind, with its share of all usage."""
+    tot = (w or {}).get("total") or {}
+    if not tot.get("extra_requests"):
+        return ""
+    lab = lambda k: EXTRA_LABELS.get(k) or labels.get(k, k)
+    rows = "".join(
+        f'<tr><td>{_e(lab(k))}</td><td class="num">{v["events"]}</td><td class="num">{v["extra_requests"]}</td>'
+        f'<td class="num">{v["output_tokens"]:,}</td><td class="num">{v["context_tokens"]:,}</td>'
+        f'<td class="num">${v["usd"]:.2f}</td></tr>' for k, v in w["by_kind"].items())
+    sh = w.get("share_pct") or {}
+    return (f'<h2>What friction cost</h2><p class="sub">{tot["extra_requests"]} extra requests ({sh.get("requests")}% of '
+            f'all), {tot["output_tokens"]:,} output tokens ({sh.get("output_tokens")}%), ≈ ${tot["usd"]:.2f} '
+            'API-equivalent. Context is the conversation re-sent with each extra request, mostly from cache.</p>'
+            '<div class="tablewrap"><table><tr><th>Problem</th><th class="num">Times</th><th class="num">Extra requests</th>'
+            '<th class="num">Output tokens</th><th class="num">Context re-sent</th><th class="num">≈ $</th></tr>'
+            + rows + "</table></div>")
+
+
+def effect_html(effects, labels):
+    """Rules added with /agent-retro:apply: how often their problem happened before vs after."""
+    if not effects:
+        return ""
+    lab = lambda k: EXTRA_LABELS.get(k) or labels.get(k, k)
+    rows = []
+    for e in effects:
+        b, a = e.get("before") or {}, e.get("after") or {}
+        cls = {"fewer": "up", "more": "down"}.get(e["verdict"], "")
+        rows.append(f'<tr><td>{_e(e["line"])}<div class="sub">{_e(lab(e["kind"]))} · added {_e(e["date"])}</div></td>'
+                    f'<td class="num">{b.get("per_session", "—")}<div class="sub">{b.get("sessions", 0)} sessions</div></td>'
+                    f'<td class="num">{a.get("per_session", "—")}<div class="sub">{a.get("sessions", 0)} sessions</div></td>'
+                    f'<td class="{cls}">{_e(e["verdict"])}</td></tr>')
+    return ('<h2>Did the rules help?</h2><p class="sub">Per session, before and after each line was added to CLAUDE.md '
+            'with /agent-retro:apply. A verdict needs at least 3 sessions after.</p><div class="tablewrap"><table>'
+            '<tr><th>Rule</th><th class="num">Before</th><th class="num">After</th><th>Verdict</th></tr>'
+            + "".join(rows) + "</table></div>")
+
+
 def render(rep, labels, max_rows=10):
     """The whole page as a string."""
     sessions = rep.get("sessions") or []
@@ -210,6 +251,8 @@ def render(rep, labels, max_rows=10):
 {table}
 <h2>Findings</h2>
 {"".join(finds) or '<p class="empty">No recurring friction found.</p>'}
+{waste_html(rep.get("waste"), labels)}
+{effect_html(rep.get("rules_effect"), labels)}
 <h2>Tool errors by kind</h2>
 <div class="card">{kinds_svg(kinds, labels)}</div>
 {tests}
