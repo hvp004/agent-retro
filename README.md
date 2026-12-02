@@ -1,8 +1,11 @@
-<img src="plugins/agent-retro/.claude-plugin/icon.png" alt="" width="80" align="right">
+<div align="center">
+
+<img src="plugins/agent-retro/.claude-plugin/icon.png" alt="" width="96">
 
 # agent-retro
 
-**Session report cards for Claude Code.** Find the mistakes your agent keeps repeating, see what they cost, and turn them into CLAUDE.md rules you pick.
+**Find the mistakes your coding agent keeps repeating — and stop paying for them**<br>
+session scores · error kinds · token-waste measurement · CLAUDE.md fixes · before/after tracking
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-blue)
@@ -10,6 +13,10 @@
 ![Tests: 81 passing](https://img.shields.io/badge/tests-81%20passing-success)
 ![No network](https://img.shields.io/badge/network-none-success)
 ![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757)
+
+</div>
+
+A Claude Code plugin that scores your agent's sessions from local logs, shows what its repeated mistakes cost in requests and tokens, and turns them into CLAUDE.md rules you pick.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/html-report-dark.png">
