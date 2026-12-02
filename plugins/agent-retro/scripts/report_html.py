@@ -11,9 +11,9 @@ from html import escape
 
 CSS = """
 :root{color-scheme:dark;--bg:#0d1117;--panel:#161b22;--border:#30363d;--grid:#21262d;--fg:#e6edf3;--muted:#8b949e;
---accent:#4493f8;--good:#3fb950;--bad:#f85149;--warn:#d29922;--neutral:#6e7681;--chip:#1f2a37}
+--accent:#4493f8;--good:#3fb950;--bad:#f85149;--warn:#d29922;--severe:#db6d28;--neutral:#6e7681;--chip:#1f2a37}
 :root[data-theme="light"]{color-scheme:light;--bg:#ffffff;--panel:#f6f8fa;--border:#d0d7de;--grid:#eaeef2;--fg:#1f2328;
---muted:#59636e;--accent:#0969da;--good:#1a7f37;--bad:#cf222e;--warn:#9a6700;--neutral:#818b98;--chip:#ddf4ff}
+--muted:#59636e;--accent:#0969da;--good:#1a7f37;--bad:#cf222e;--warn:#9a6700;--severe:#bc4c00;--neutral:#818b98;--chip:#ddf4ff}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}
 .wrap{max-width:1040px;margin:0 auto;padding:28px 16px 64px}
@@ -46,6 +46,16 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 .copy{background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:6px 10px;cursor:pointer;font:inherit;font-size:13px}
 .empty{color:var(--muted)}
 .tests{display:flex;gap:24px;flex-wrap:wrap}
+.cost .v{font-size:36px;font-weight:700}
+.cost .v small{font-size:17px;font-weight:600;color:var(--muted)}
+.cost .k{color:var(--fg);font-weight:600;font-size:14px}
+.v.accent{color:var(--accent)} .v.severe{color:var(--severe)}
+.bars{margin-top:12px}
+.brow{display:grid;grid-template-columns:200px 1fr 64px;align-items:center;gap:10px;margin:5px 0;font-size:13.5px}
+.brow .l{text-align:right}
+.brow .b{height:14px;border-radius:4px;background:var(--accent)}
+.brow .b.top{background:var(--severe)}
+.brow .n{text-align:right;font-variant-numeric:tabular-nums}
 svg text{font-family:inherit}
 footer{color:var(--muted);font-size:12.5px;margin-top:48px;border-top:1px solid var(--border);padding-top:14px}
 """
@@ -126,7 +136,47 @@ def kinds_svg(kinds, labels):
 EXTRA_LABELS = {"corrections": "Your corrections (upper bound)", "interrupts": "Interrupts"}
 
 
-def waste_html(w, labels):
+def cost_card(w, labels, sessions=0):
+    """The headline of what friction cost: four tiles and the output tokens wasted per problem."""
+    by = (w or {}).get("by_kind") or {}
+    tot = (w or {}).get("total") or {}
+    sh = (w or {}).get("share_pct") or {}
+    lab = lambda k: EXTRA_LABELS.get(k) or labels.get(k, k)
+    errs = sum(v["events"] for k, v in by.items() if k not in EXTRA_LABELS)
+    named = errs - (by.get("other") or {}).get("events", 0)
+    classified = f"{round(100 * named / errs)}% sorted into a kind with a specific fix" if errs else "no tool errors"
+    per = {k: v["output_tokens"] / v["events"] for k, v in by.items() if v.get("events")}
+    worst = max(per, key=per.get) if per else None
+    worst_v = f'{per[worst] / 1000:.1f}<small>k</small>' if worst and per[worst] >= 1000 else (f"{per[worst]:.0f}" if worst else "—")
+    tiles = [
+        ("", f'{tot.get("events", 0)}', "recurring problems", classified),
+        ("accent", f'{sh.get("requests", 0)}<small>%</small>', "of all requests",
+         f'spent recovering ({tot.get("extra_requests", 0)} extra)'),
+        ("accent", f'{sh.get("output_tokens", 0)}<small>%</small>', "of output tokens",
+         f'wasted: {tot.get("output_tokens", 0) / 1000:.0f}k · ≈ ${tot.get("usd", 0):.2f} API-equiv.'),
+        ("severe", worst_v, "tokens per incident", f"{_e(lab(worst)).lower()}, the costliest" if worst else ""),
+    ]
+    tiles_html = "".join(f'<div class="tile"><div class="v {c}">{v}</div><div class="k">{k}</div><div class="n">{n}</div></div>'
+                         for c, v, k, n in tiles)
+    ranked = sorted(by.items(), key=lambda kv: -kv[1]["output_tokens"])
+    top, rest = ranked[:5], ranked[5:]
+    rows = [(lab(k), v["output_tokens"]) for k, v in top]
+    if rest:
+        rows.append(("Everything else", sum(v["output_tokens"] for _, v in rest)))
+    big = max((n for _, n in rows), default=0) or 1
+    bars = "".join(
+        f'<div class="brow"><div class="l">{_e(l)}</div><div><div class="b{" top" if i == 0 else ""}" '
+        f'style="width:{100 * n / big:.1f}%"></div></div><div class="n">{n / 1000:.1f}k</div></div>'
+        for i, (l, n) in enumerate(rows))
+    alll = (w or {}).get("all") or {}
+    return (f'<div class="tiles cost">{tiles_html}</div>'
+            f'<div class="card bars" role="img" aria-label="Output tokens wasted by problem: '
+            + _e(", ".join(f"{l} {n}" for l, n in rows)) + '">'
+            f'<div style="font-weight:600;margin-bottom:6px">Output tokens wasted, by problem</div>{bars}</div>'
+            f'<p class="sub">{sessions} sessions · {alll.get("requests", 0):,} requests to Claude</p>')
+
+
+def waste_html(w, labels, sessions=0):
     """What friction cost: a table per kind, with its share of all usage."""
     tot = (w or {}).get("total") or {}
     if not tot.get("extra_requests"):
@@ -137,7 +187,7 @@ def waste_html(w, labels):
         f'<td class="num">{v["output_tokens"]:,}</td><td class="num">{v["context_tokens"]:,}</td>'
         f'<td class="num">${v["usd"]:.2f}</td></tr>' for k, v in w["by_kind"].items())
     sh = w.get("share_pct") or {}
-    return (f'<h2>What friction cost</h2><p class="sub">{tot["extra_requests"]} extra requests ({sh.get("requests")}% of '
+    return (f'<h2>What friction cost</h2>{cost_card(w, labels, sessions)}<p class="sub">{tot["extra_requests"]} extra requests ({sh.get("requests")}% of '
             f'all), {tot["output_tokens"]:,} output tokens ({sh.get("output_tokens")}%), ≈ ${tot["usd"]:.2f} '
             'API-equivalent. Context is the conversation re-sent with each extra request, mostly from cache.</p>'
             '<div class="tablewrap"><table><tr><th>Problem</th><th class="num">Times</th><th class="num">Extra requests</th>'
@@ -251,7 +301,7 @@ def render(rep, labels, max_rows=10):
 {table}
 <h2>Findings</h2>
 {"".join(finds) or '<p class="empty">No recurring friction found.</p>'}
-{waste_html(rep.get("waste"), labels)}
+{waste_html(rep.get("waste"), labels, rep.get("session_count", 0))}
 {effect_html(rep.get("rules_effect"), labels)}
 <h2>Tool errors by kind</h2>
 <div class="card">{kinds_svg(kinds, labels)}</div>

@@ -29,7 +29,7 @@ sequenceDiagram
 
 ## A real example
 
-The author's own 24 sessions over two weeks: 2,735 requests, 3.0M output tokens, 693M context tokens. The median cost was $0.06 per request.
+The author's own 22 sessions over two weeks: 2,733 requests, 3.0M output tokens, 693M context tokens. The median cost was $0.06 per request.
 
 | Problem | Times | Extra requests | Output tokens | Context re-sent | ≈ $ |
 |---|---:|---:|---:|---:|---:|
