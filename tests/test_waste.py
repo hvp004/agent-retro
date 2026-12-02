@@ -117,6 +117,21 @@ class EffectTest(unittest.TestCase):
         eff = [e for e in retro.rules_effect(hist, None, self.dir) if e["kind"] == "shell_quoting"]
         self.assertEqual(eff[0]["verdict"], "too early")
 
+    def test_rules_for_counted_signals_read_the_session_counts(self):
+        # "plan first" targets interrupts, which are a session count, not an error kind
+        with open(os.path.join(self.dir, "CLAUDE.md"), "w", encoding="utf-8") as f:
+            f.write("## From agent-retro (2026-01-10)\n\n- " + retro.RULES["interrupts"] + "\n")
+        hist = {}
+        for i, (start, n) in enumerate([("2026-01-05", 2), ("2026-01-06", 4), ("2026-01-11", 0), ("2026-01-12", 1),
+                                        ("2026-01-13", 0)]):
+            e = hist_entry(f"s{i}", start + "T10:00:00+00:00", 50, {})
+            e["counts"]["interrupts"] = n
+            hist[(e["session_id"], "*")] = e
+        eff = [e for e in retro.rules_effect(hist, None, self.dir) if e["kind"] == "interrupts" and e["where"] == "project"]
+        self.assertEqual(eff[0]["before"]["per_session"], 3.0)
+        self.assertEqual(eff[0]["after"]["per_session"], 0.33)
+        self.assertEqual(eff[0]["verdict"], "fewer")
+
 
 if __name__ == "__main__":
     unittest.main()
