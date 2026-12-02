@@ -10,7 +10,7 @@ session scores · error kinds · token-waste measurement · CLAUDE.md fixes · b
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Version 0.2.1](https://img.shields.io/badge/version-0.2.1-blue)
 ![Python standard library only](https://img.shields.io/badge/python-stdlib%20only-3776AB?logo=python&logoColor=white)
-![Tests: 85 passing](https://img.shields.io/badge/tests-85%20passing-success)
+[![Tests](https://github.com/hvp004/agent-retro/actions/workflows/tests.yml/badge.svg)](https://github.com/hvp004/agent-retro/actions/workflows/tests.yml)
 ![No network](https://img.shields.io/badge/network-none-success)
 ![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757)
 
@@ -125,7 +125,7 @@ The commands run inside your Claude Code session, so their output is part of tha
 
 - **No dependencies.** One Python standard-library analyzer (`retro.py`) plus a page builder (`report_html.py`). The charts are inline SVG drawn by the script.
 - **Privacy by design.** No network access. History stores numbers only, and tests check that a session's title, prompts and error text never reach it.
-- **Tested on real logs.** 85 unit tests on synthetic sessions, plus checks against real Claude Code logs, which caught false matches such as code that merely mentions `unittest` being counted as a test run.
+- **Tested on real logs.** 85 unit tests on synthetic sessions, run by CI on Linux, Windows and macOS (Python 3.8–3.13), plus checks against real Claude Code logs, which caught false matches such as code that merely mentions `unittest` being counted as a test run.
 - **Safe by default.** `/retro` never edits anything. `/apply` writes only the lines you tick, from a saved, numbered list, so nothing can change between your choice and the write. It never auto-allows permissions.
 - **Built in reviewable steps.** [Eleven pull requests](https://github.com/hvp004/agent-retro/pulls?q=is%3Apr+is%3Amerged), each with a description and a diagram of what changed. See the [changelog](CHANGELOG.md).
 
