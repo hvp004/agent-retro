@@ -99,6 +99,12 @@ Weights are tuned on real sessions so a typical one lands around 75–85; a clea
 
 Permission findings are never turned into allow rules: blocked calls usually come from safety checks, so they're listed for you to review instead. In a non-interactive run (`claude -p`), `apply` only prints the proposals and the command to add them, and changes nothing.
 
+## What friction costs, and whether fixes help
+
+Every report says what the friction cost: the extra requests spent recovering from failed calls, the tokens they used, and API-equivalent dollars, per problem and as a share of all usage. After you add rules with `/agent-retro:apply`, it compares how often each rule's problem happened per session **before and after** the rule was added: fewer, about the same, more, or too early to tell.
+
+In the author's own 24 sessions over two weeks, friction took **4.1% of requests and 7.7% of output tokens (≈ $7.33 API-equivalent)**. Shell-quoting breaks were the most expensive per incident. [docs/MEASUREMENT.md](docs/MEASUREMENT.md) explains exactly what is counted and shows the full numbers.
+
 ## HTML report
 
 `--html` also writes the report as one self-contained page, `~/.claude/agent-retro/report.html` by default (or `--html <path>`): overall score and change since last week, the weekly trend from [history](#history), the lowest-scoring sessions with their reasons, findings with a copy button for each fix, tool errors by kind, and test progress. Add `--open` to open it in your browser.
