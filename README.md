@@ -1,10 +1,19 @@
+<img src="plugins/agent-retro/.claude-plugin/icon.png" alt="" width="72" align="right">
+
 # agent-retro
 
-Session report cards for Claude Code. `/agent-retro:retro` reads your local session logs and scores how the agent actually performed — not just what it cost — then suggests concrete fixes.
+**Session report cards for Claude Code.** Find the mistakes your agent keeps repeating, see what they cost, and turn them into CLAUDE.md rules you pick.
 
-> Status: early development (v0.1.0). Scoring is tuned on one user's sessions so far.
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-blue)
+![Python standard library only](https://img.shields.io/badge/python-stdlib%20only-3776AB?logo=python&logoColor=white)
+![No network](https://img.shields.io/badge/network-none-success)
+![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757)
 
-Everything runs locally: a stdlib-only Python script reads `~/.claude/projects/*/*.jsonl`. No account, no backend, nothing leaves your machine.
+- **`/agent-retro:retro`** reads your local session logs and scores how the agent actually performed. You get the reasons behind each score, what the friction cost in requests and tokens, the weekly trend, and concrete fixes.
+- **`/agent-retro:apply`** turns those fixes into one-line CLAUDE.md instructions. You tick the ones you want, and later reports show whether each one helped.
+
+Everything runs on your machine: a Python script with no dependencies reads `~/.claude/projects/*/*.jsonl`. No account, no backend, nothing sent anywhere. See [Privacy](#privacy).
 
 ## How it works
 
@@ -125,6 +134,17 @@ Claude Code deletes old session logs (after about 30 days by default), so each r
 **What's never stored:** prompt text, session titles, error messages, file contents or file paths.
 
 The report uses it for the weekly average score. The file stays on your machine; `--no-history` skips it for a run and `--forget` deletes it.
+
+## Privacy
+
+| | |
+|---|---|
+| **Reads** | Claude Code's own session logs in `~/.claude/projects/`, read-only, and the `CLAUDE.md` files it may add rules to. |
+| **Writes** | `~/.claude/agent-retro/history.jsonl` (numbers per session: scores, counts, error kinds, cost — never prompt text, titles, error messages or paths), `proposals.json` next to it, `report.html` only with `--html`, and CLAUDE.md lines only when you tick them in `/agent-retro:apply`. |
+| **Sends** | Nothing. No network calls, no telemetry, no CDN. The HTML report loads nothing from the internet. |
+| **Your control** | `--no-history` skips the history file for a run; `--forget` deletes it; delete `~/.claude/agent-retro/` to remove everything. |
+
+The `/retro` and `/apply` commands run inside your Claude Code session, so their output (session titles, short snippets of your prompts) is part of that conversation, like anything else you ask Claude.
 
 ## Install
 
