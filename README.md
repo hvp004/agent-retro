@@ -59,6 +59,21 @@ Then, in any project:
 /agent-retro:apply        # pick fixes to add to CLAUDE.md
 ```
 
+### Retro Lite
+
+This repo also has **Retro Lite** (`plugins/retro-lite`), an instructions-only version with no code. Claude counts the same recurring problems in your recent sessions with its own Grep tool, and offers the same CLAUDE.md rules. It has no scores, cost measurement, history or HTML report.
+
+```
+/plugin install retro-lite@agent-retro
+/retro-lite:retro
+```
+
+| | Retro | Retro Lite |
+|---|---|---|
+| Recurring problems, with CLAUDE.md fixes you pick | ✅ | ✅ |
+| Scores with reasons, cost in requests and tokens, trends, before/after, HTML report | ✅ | — |
+| Code it ships | a standard-library Python analyzer | none: Markdown instructions only |
+
 ## How it works
 
 ```mermaid

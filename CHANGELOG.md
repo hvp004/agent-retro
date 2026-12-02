@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Retro Lite** (`plugins/retro-lite`): an instructions-only plugin with no code. `/retro-lite:retro` counts recurring problems in recent sessions with Claude's Grep tool (patterns anchored to real tool results and typed prompts) and offers CLAUDE.md rules you pick. It's the version that can be listed in the Claude directory as a Community plugin, where scripts are accepted only from Verified organizations.
 - A README in the plugin folder, as the directory's pre-submission checklist asks: what Retro does, install, both commands, and what it runs, reads, writes and sends.
 - `.gitattributes` removed: the checklist stops validation on content-rewriting attributes such as `eol`. Every file is already committed with LF line endings.
 
