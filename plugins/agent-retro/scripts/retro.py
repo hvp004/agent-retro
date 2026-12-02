@@ -44,7 +44,8 @@ TEST_PASS_RE = re.compile(r"^OK( \(|\s*$)|^(?!.*\b\d+ failed).*\b\d+ passed\b|Te
                           r"^PASS\b|BUILD SUCCESS", re.M)
 # Undoing a change through git instead of another edit.
 GIT_RESTORE_RE = re.compile(r"\bgit\s+(?:restore\s+(?!--staged)\S|checkout\s+(?:\S+\s+)?--\s+\S)")
-RETRO_CMD_RE = re.compile(r"^\s*(<command-name>)?/(agent-retro:)?retro\b|<command-name>/(agent-retro:)?retro\b")
+# Running this plugin's own commands (/agent-retro:retro, /agent-retro:apply, or bare /retro) is not work to score.
+RETRO_CMD_RE = re.compile(r"^\s*(<command-name>)?/(agent-retro:(retro|apply)|retro)\b|<command-name>/(agent-retro:(retro|apply)|retro)\b")
 
 
 def native_path(p):

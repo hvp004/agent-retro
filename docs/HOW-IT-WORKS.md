@@ -54,7 +54,7 @@ flowchart TB
 
 ## Error kinds
 
-Every tool error is sorted into one kind, except permission denials and calls you rejected. Recurring kinds become findings. On the author's real logs, 97% of errors land in a named kind.
+Every tool error is sorted into one kind, except permission denials and calls you rejected. Recurring kinds become findings. On the author's real logs, 96–97% of errors land in a named kind, depending on the period.
 
 | Kind | Looks like | Suggested fix |
 |---|---|---|

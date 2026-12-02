@@ -2,26 +2,24 @@
 
 <img src="plugins/agent-retro/.claude-plugin/icon.png" alt="" width="96">
 
-# agent-retro
+# Retro
 
-**Find the mistakes your coding agent keeps repeating — and stop paying for them**<br>
+**A Claude Code plugin that finds the mistakes your coding agent keeps repeating — and stops you paying for them**<br>
 session scores · error kinds · token-waste measurement · CLAUDE.md fixes · before/after tracking
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-blue)
 ![Python standard library only](https://img.shields.io/badge/python-stdlib%20only-3776AB?logo=python&logoColor=white)
-![Tests: 81 passing](https://img.shields.io/badge/tests-81%20passing-success)
+![Tests: 85 passing](https://img.shields.io/badge/tests-85%20passing-success)
 ![No network](https://img.shields.io/badge/network-none-success)
 ![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757)
 
 </div>
 
-A Claude Code plugin that scores your agent's sessions from local logs, shows what its repeated mistakes cost in requests and tokens, and turns them into CLAUDE.md rules you pick.
+Retro (`agent-retro`) scores your agent's sessions from local logs, shows what its repeated mistakes cost in requests and tokens, and turns them into CLAUDE.md rules you pick.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/html-report-dark.png">
-  <img alt="agent-retro HTML report (demo data): tiles for overall score 82/100 up 3 on the week before, 12 sessions, 4 corrections and 32 tool errors; a line chart of the weekly average score rising from 71 to 82 over seven weeks; a table of the lowest-scoring sessions with reason chips such as -18: 14 tool errors; and findings, each with a Copy button for its fix." src="docs/images/html-report-light.png">
-</picture>
+![agent-retro HTML report (demo data): tiles for overall score 82/100 up 3 on the week before, 12 sessions, 4 corrections and 32 tool errors; a line chart of the weekly average score rising from 71 to 82 over seven weeks; a table of the lowest-scoring sessions with reason chips such as -18: 14 tool errors; and findings, each with a Copy button for its fix.](docs/images/html-report-light.png#gh-light-mode-only)
+![agent-retro HTML report (demo data): tiles for overall score 82/100 up 3 on the week before, 12 sessions, 4 corrections and 32 tool errors; a line chart of the weekly average score rising from 71 to 82 over seven weeks; a table of the lowest-scoring sessions with reason chips such as -18: 14 tool errors; and findings, each with a Copy button for its fix.](docs/images/html-report-dark.png#gh-dark-mode-only)
 
 <sub>The HTML report, shown with demo data.</sub>
 
@@ -38,12 +36,12 @@ Coding agents repeat the same mistakes: a script that won't parse, a tool that i
 
 ## Results
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/results-dark.png">
-  <img alt="Measured on the author's own 24 sessions over two weeks (2,735 requests to Claude): 96 recurring problems, 97% sorted into a kind with a specific fix; 4.1% of all requests spent recovering (113 extra); 7.7% of output tokens wasted (235k, about $7.33 API-equivalent); 6.6k tokens per incident for shell-quoting breaks, the costliest. Bar chart of output tokens wasted by problem: shell quoting broke 85.7k, Python script crashed 43.0k, edit didn't match the file 38.7k, your corrections 24.1k, missing tool or package 19.6k, everything else 24.0k." src="docs/images/results-light.png">
-</picture>
+![What friction cost, from a real HTML report: the author's own 22 sessions over two weeks (2,733 requests to Claude): 96 recurring problems, 96% sorted into a kind with a specific fix; 4.1% of all requests spent recovering (113 extra); 7.7% of output tokens wasted (235k, about $7.33 API-equivalent); 6.6k tokens per incident for shell quoting or syntax breaks, the costliest. Bar chart of output tokens wasted by problem: shell quoting or syntax broke 85.7k, Python script crashed 43.0k, edit didn't match the file 38.7k, your corrections (upper bound) 24.1k, missing tool or package 19.6k, everything else 24.0k.](docs/images/results-light.png#gh-light-mode-only)
+![What friction cost, from a real HTML report: the author's own 22 sessions over two weeks (2,733 requests to Claude): 96 recurring problems, 96% sorted into a kind with a specific fix; 4.1% of all requests spent recovering (113 extra); 7.7% of output tokens wasted (235k, about $7.33 API-equivalent); 6.6k tokens per incident for shell quoting or syntax breaks, the costliest. Bar chart of output tokens wasted by problem: shell quoting or syntax broke 85.7k, Python script crashed 43.0k, edit didn't match the file 38.7k, your corrections (upper bound) 24.1k, missing tool or package 19.6k, everything else 24.0k.](docs/images/results-dark.png#gh-dark-mode-only)
 
-The author's own 24 sessions over two weeks: **96** recurring problems, **4.1%** of requests and **7.7%** of output tokens spent recovering from them (≈ $7.33 API-equivalent). [docs/MEASUREMENT.md](docs/MEASUREMENT.md) shows the full breakdown and exactly how it's counted.
+<sub>The "What friction cost" section of a real HTML report: the author's own 22 sessions over two weeks.</sub>
+
+**96** recurring problems, **4.1%** of requests and **7.7%** of output tokens spent recovering from them (≈ $7.33 API-equivalent). Shell-quoting breaks were the costliest, at about 6,600 output tokens each. [docs/MEASUREMENT.md](docs/MEASUREMENT.md) shows the full breakdown and exactly how it's counted.
 
 ## Quickstart
 
@@ -91,10 +89,8 @@ Details on the signals, error kinds, scoring and history: [docs/HOW-IT-WORKS.md]
 <details>
 <summary>The whole flow, step by step (illustration)</summary>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/apply-flow-dark.png">
-  <img alt="Illustration of /agent-retro:apply with demo data, in three panels: Claude asks which lines to add, with three of four ticked; Claude asks where they should go, with This project selected; and the resulting diff adding the three lines under a From agent-retro heading." src="docs/images/apply-flow-light.png">
-</picture>
+![Illustration of /agent-retro:apply with demo data, in three panels: Claude asks which lines to add, with three of four ticked; Claude asks where they should go, with This project selected; and the resulting diff adding the three lines under a From agent-retro heading.](docs/images/apply-flow-light.png#gh-light-mode-only)
+![Illustration of /agent-retro:apply with demo data, in three panels: Claude asks which lines to add, with three of four ticked; Claude asks where they should go, with This project selected; and the resulting diff adding the three lines under a From agent-retro heading.](docs/images/apply-flow-dark.png#gh-dark-mode-only)
 </details>
 
 Permission findings are never turned into allow rules. Blocked calls usually come from safety checks, so they're listed for you to review instead.
@@ -114,7 +110,7 @@ The commands run inside your Claude Code session, so their output is part of tha
 
 - **No dependencies.** One Python standard-library analyzer (`retro.py`) plus a page builder (`report_html.py`). The charts are inline SVG drawn by the script.
 - **Privacy by design.** No network access. History stores numbers only, and tests check that a session's title, prompts and error text never reach it.
-- **Tested on real logs.** 81 unit tests on synthetic sessions, plus checks against real Claude Code logs, which caught false matches such as code that merely mentions `unittest` being counted as a test run.
+- **Tested on real logs.** 85 unit tests on synthetic sessions, plus checks against real Claude Code logs, which caught false matches such as code that merely mentions `unittest` being counted as a test run.
 - **Safe by default.** `/retro` never edits anything. `/apply` writes only the lines you tick, from a saved, numbered list, so nothing can change between your choice and the write. It never auto-allows permissions.
 - **Built in reviewable steps.** [Eleven pull requests](https://github.com/hvp004/agent-retro/pulls?q=is%3Apr+is%3Amerged), each with a description and a diagram of what changed. See the [changelog](CHANGELOG.md).
 
