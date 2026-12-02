@@ -533,6 +533,8 @@ def findings(sessions):
         })
     out += kind_findings(sessions)
     out.sort(key=lambda f: -f["count"])
+    for f in out:
+        f["rule"] = rule_for(f)
     if not out:
         out.append({"kind": "none", "count": 0, "issue": "No recurring friction found.", "fix": "Nothing to change — keep going."})
     return out
@@ -622,6 +624,111 @@ def weekly_trend(hist, scope, weeks=8):
         by_week[monday].append(r["score"])
     rows = [{"week": w, "sessions": len(v), "avg_score": round(sum(v) / len(v))} for w, v in sorted(by_week.items())]
     return rows[-weeks:]
+
+
+# --- apply: findings -> CLAUDE.md lines --------------------------------------------------------------
+#
+# A "rule" is a one-line instruction for CLAUDE.md that addresses a finding. Plain text only (no quotes or
+# backticks), so it reads well in the file and survives any shell. Findings without a fixed rule:
+#   corrections        -> Claude drafts one from the examples in /agent-retro:apply
+#   permission_denials -> never turned into allow rules automatically: in practice they come from safety checks
+
+RULES = {
+    "shell_quoting": "Write multi-line scripts to a file and run the file; don't inline them in bash -c or PowerShell one-liners.",
+    "edit_mismatch": "Re-read a file right before editing it if a script or formatter may have changed it, and copy the exact text.",
+    "missing_dependency": "These aren't installed here: {names}. Don't call them; use an alternative or ask before installing.",
+    "blocked_site": "Don't search or fetch {names}; it's blocked for the agent.",
+    "path_not_found": "List a folder before using a path inside it, and use one path style consistently.",
+    "python_error": "Run Python from a .py file rather than inline, and check inputs such as JSON and text encodings before parsing them.",
+    "bad_arguments": "Check a command's --help before using flags you haven't used in this project before.",
+    "blocked_command": "Keep shell commands single-purpose: don't chain many steps in one call or sleep-poll for results.",
+    "retry_loops": "After a command fails, read the error and change the approach before trying again.",
+    "reverted_edits": "Before a larger change, outline the plan in two or three lines; run the tests before changing code.",
+    "tests_left_failing": "Finish with a passing test run, or say plainly which tests still fail and why.",
+    "interrupts": "Before a multi-step task, give a two or three line plan first.",
+}
+MANUAL_ONLY = {"permission_denials"}
+RULES_HEADING = "## From agent-retro"
+
+
+def rule_for(f):
+    tmpl = RULES.get(f.get("kind"))
+    if not tmpl:
+        return None
+    names = ", ".join(str(d) for d in (f.get("details") or {}))
+    if "{names}" in tmpl and not names:
+        return None
+    return tmpl.replace("{names}", names)
+
+
+def _norm(line):
+    return " ".join(re.sub(r"^[\s*+-]+", "", line).split()).lower()
+
+
+def rule_targets(cwd):
+    return {"project": os.path.join(native_path(cwd), "CLAUDE.md"),
+            "user": os.path.join(os.path.expanduser("~"), ".claude", "CLAUDE.md")}
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return ""
+
+
+def proposals(rep, cwd, limit=8):
+    """Numbered CLAUDE.md lines for the top findings, marked if a target file already has them."""
+    targets = rule_targets(cwd)
+    existing = {k: {_norm(l) for l in _read(p).splitlines() if l.strip()} for k, p in targets.items()}
+    out, manual, n = [], [], 0
+    for f in rep.get("findings") or []:
+        kind = f.get("kind")
+        if kind in MANUAL_ONLY:
+            manual.append({"finding": f["issue"], "why": "Blocked calls usually come from safety checks; review them "
+                           "yourself instead of auto-allowing them."})
+            continue
+        if kind == "none" or (f.get("rule") is None and kind != "corrections"):
+            continue
+        n += 1
+        line = f.get("rule")
+        out.append({
+            "id": n, "kind": kind, "finding": f["issue"], "line": line,
+            "examples": f.get("examples") or [],
+            "needs_wording": line is None,          # corrections: Claude drafts the line from the examples
+            "already_in": [k for k in targets if line and _norm(line) in existing[k]],
+        })
+        if n >= limit:
+            break
+    return {"targets": targets, "proposals": out, "manual_review": manual}
+
+
+def write_rules(path, lines):
+    """Append lines under a dated agent-retro heading; skip lines the file already has. Returns what happened."""
+    before = _read(path)
+    have = {_norm(l) for l in before.splitlines() if l.strip()}
+    added, skipped = [], []
+    for line in lines:
+        line = " ".join(str(line).split())
+        if not line:
+            continue
+        (skipped if _norm(line) in have else added).append(line)
+        have.add(_norm(line))
+    if added:
+        block = [f"{RULES_HEADING} ({datetime.now().date().isoformat()})", ""] + [f"- {l}" for l in added]
+        # keep the file as it was, then exactly one blank line before the new block
+        head = before.rstrip("\n") + "\n\n" if before.strip() else ""
+        after = head + "\n".join(block) + "\n"
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(after)
+    else:
+        after = before
+    import difflib
+    diff = "".join(difflib.unified_diff(before.splitlines(True), after.splitlines(True),
+                                        fromfile=path, tofile=path, n=1))
+    return {"path": path, "added": added, "skipped_already_there": skipped, "diff": diff}
 
 
 # --- driver ------------------------------------------------------------------------------------
@@ -751,9 +858,31 @@ def main(argv=None):
     ap.add_argument("--html", nargs="?", const=os.path.join(os.path.expanduser("~"), ".claude", "agent-retro", "report.html"),
                     metavar="PATH", help="also write a self-contained HTML report (default ~/.claude/agent-retro/report.html)")
     ap.add_argument("--open", action="store_true", help="open the HTML report in your browser (implies --html)")
+    ap.add_argument("--proposals", action="store_true",
+                    help="print numbered CLAUDE.md lines for the top findings and save them for --write-rules")
+    ap.add_argument("--write-rules", choices=("project", "user"),
+                    help="append chosen proposals to this project's CLAUDE.md or your ~/.claude/CLAUDE.md")
+    ap.add_argument("--id", type=int, action="append", default=[], help="proposal number to write (repeatable)")
+    ap.add_argument("--text", action="append", default=[], help="a line of your own to write (repeatable)")
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
+    snapshot = os.path.join(os.path.dirname(a.history_file), "proposals.json")
+    if a.write_rules:
+        try:
+            with open(snapshot, encoding="utf-8") as f:
+                snap = json.load(f)
+        except FileNotFoundError:
+            print("No proposals saved yet; run with --proposals first.", file=sys.stderr)
+            return 1
+        by_id = {p["id"]: p for p in snap["proposals"]}
+        missing = [i for i in a.id if i not in by_id or not by_id[i]["line"]]
+        if missing:
+            print(f"Unknown proposal number(s) or no line to write: {missing}", file=sys.stderr)
+            return 1
+        lines = [by_id[i]["line"] for i in a.id] + a.text
+        print(json.dumps(write_rules(snap["targets"][a.write_rules], lines), indent=2))
+        return 0
     if a.forget:
         try:
             os.remove(a.history_file)
@@ -769,6 +898,13 @@ def main(argv=None):
     sessions = collect(a.root, a.cwd, a.all_projects, a.days, a.session, exclude=current)
     hist = None if a.no_history else save_history(a.history_file, sessions, scope)
     rep = report(sessions, scope, hist, None if a.no_history else a.history_file)
+    if a.proposals:
+        props = proposals(rep, a.cwd)
+        os.makedirs(os.path.dirname(snapshot), exist_ok=True)
+        with open(snapshot, "w", encoding="utf-8") as f:
+            json.dump(props, f, indent=2)
+        print(json.dumps(props, indent=2))
+        return 0
     if a.open and not a.html:
         a.html = os.path.join(os.path.expanduser("~"), ".claude", "agent-retro", "report.html")
     if a.html:

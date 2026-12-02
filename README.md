@@ -13,9 +13,10 @@ flowchart TB
   subgraph machine["Your machine"]
     direction TB
     logs["Claude Code session logs"] --> cmd(["/agent-retro:retro"])
-    files["Plugin files<br/>marketplace.json · plugin.json<br/>commands/retro.md · scripts/retro.py"] --- cmd
+    files["Plugin files<br/>marketplace.json · plugin.json<br/>commands: retro.md · apply.md<br/>scripts: retro.py · report_html.py"] --- cmd
     cmd --> parse["1 Parse this folder"] --> signals["2 Signals"] --> score["3 Score"] --> findings["4 Findings by error kind"] --> report["5 Report"]
     score --> history[("History file")] --> report
+    findings --> apply(["/agent-retro:apply"]) --> claudemd["CLAUDE.md"]
   end
 ```
 
@@ -29,7 +30,9 @@ Everything happens on your machine. `/agent-retro:retro` runs `scripts/retro.py`
 
 Each run also saves a one-line summary per scored session to a local **history file**, so scores outlive Claude Code's log cleanup and the report can show a trend. See [History](#history).
 
-The plugin is four files: `marketplace.json` (so it can be installed from this repo), `plugin.json`, `commands/retro.md` (the command) and `scripts/retro.py` (the analyzer, Python standard library only).
+A second command, **`/agent-retro:apply`**, turns findings into CLAUDE.md lines you pick; see [Apply fixes](#apply-fixes). `/agent-retro:retro` itself never edits anything.
+
+The plugin is a handful of files: `marketplace.json` (so it can be installed from this repo), `plugin.json`, `commands/retro.md` and `commands/apply.md` (the two commands), and `scripts/retro.py` with `scripts/report_html.py` (the analyzer and the HTML page, Python standard library only).
 
 ## What it measures
 
@@ -79,6 +82,23 @@ Weights are tuned on real sessions so a typical one lands around 75–85; a clea
 
 <img alt="Slope chart of 22 real sessions: v0.1 scores bunch between 70 and 100; v2 spreads them from 53 to 100, ranking a long session with 27 errors and 2 corrections lowest" src="docs/images/score-v2-dark.png">
 
+## Apply fixes
+
+`/agent-retro:apply` turns the top findings into one-line instructions for CLAUDE.md and asks which to keep:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/apply-flow-dark.png">
+  <img alt="Illustration of /agent-retro:apply with demo data, in three panels. 1: Claude asks which lines to add to CLAUDE.md, with four checkbox options; three are ticked (Python from files, Missing tools, Scripts in files) and one is not (Keep endpoints). 2: Claude asks where they should go; This project is selected over Just me, every project. 3: the result, a diff adding a From agent-retro heading and the three ticked lines to the project's CLAUDE.md." src="docs/images/apply-flow-light.png">
+</picture>
+
+*Illustration with demo data.*
+
+1. **Claude asks.** A checkbox dialog lists up to four proposed lines, each with the finding it fixes. Lines that are already in the file aren't offered. For your corrections, Claude drafts the line from your own examples.
+2. **You pick** the lines, and where they go: this project's `CLAUDE.md`, or your personal `~/.claude/CLAUDE.md` for every project. You can also type your own wording.
+3. **Only the ticked lines are added**, under a dated `## From agent-retro` heading, and Claude shows the diff. Nothing else in the file changes, and a line that's already there is skipped.
+
+Permission findings are never turned into allow rules: blocked calls usually come from safety checks, so they're listed for you to review instead. In a non-interactive run (`claude -p`), `apply` only prints the proposals and the command to add them, and changes nothing.
+
 ## HTML report
 
 `--html` also writes the report as one self-contained page, `~/.claude/agent-retro/report.html` by default (or `--html <path>`): overall score and change since last week, the weekly trend from [history](#history), the lowest-scoring sessions with their reasons, findings with a copy button for each fix, tool errors by kind, and test progress. Add `--open` to open it in your browser.
@@ -118,6 +138,7 @@ The report uses it for the weekly average score. The file stays on your machine;
 /agent-retro:retro --forget           # delete the history file
 /agent-retro:retro --html             # also write the HTML report
 /agent-retro:retro --html --open      # …and open it in your browser
+/agent-retro:apply                   # pick findings to add to CLAUDE.md
 ```
 
 A session that only partly happened in this folder is marked *(part)*: only that part is scored, and its cost is left blank because Claude Code records cost for whole sessions only.
