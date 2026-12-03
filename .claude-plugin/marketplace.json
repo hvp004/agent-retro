@@ -11,7 +11,7 @@
       "name": "agent-retro",
       "source": "./plugins/agent-retro",
       "description": "Session report cards for Claude Code: scores your sessions from local logs, shows what friction cost, and adds the fixes you pick to CLAUDE.md. Nothing leaves your machine.",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "category": "productivity",
       "keywords": [
         "eval",
