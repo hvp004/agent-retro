@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `/agent-retro:retro` reads a compact summary (`--format brief`) instead of the full JSON report: about 95% fewer tokens in your conversation (a 30-day, all-projects run drops from ~19,900 to ~930 tokens). The full report is still `--format json`.
+- Before/after now measures rules aimed at interrupts, undone edits, retries, failing tests and permission denials from the right counts ([#18](https://github.com/hvp004/agent-retro/pull/18)).
 - **Retro Lite** (`plugins/retro-lite`): an instructions-only plugin with no code. `/retro-lite:retro` counts recurring problems in recent sessions with Claude's Grep tool (patterns anchored to real tool results and typed prompts) and offers CLAUDE.md rules you pick. It's the version that can be listed in the Claude directory as a Community plugin, where scripts are accepted only from Verified organizations.
 - A README in the plugin folder, as the directory's pre-submission checklist asks: what Retro does, install, both commands, and what it runs, reads, writes and sends.
 - `.gitattributes` removed: the checklist stops validation on content-rewriting attributes such as `eol`. Every file is already committed with LF line endings.
