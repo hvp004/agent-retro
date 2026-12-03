@@ -981,6 +981,52 @@ def markdown(rep):
     return "\n".join(L)
 
 
+def brief(rep, max_sessions=10, max_findings=5, max_kinds=5):
+    """Only what the /retro write-up uses: small enough to put into the conversation. The full report is --format json."""
+    sessions = sorted(rep.get("sessions") or [], key=lambda x: x.get("score", 100))
+    below = [x for x in sessions if x.get("score", 100) < 100]
+    t = rep.get("totals") or {}
+    w = rep.get("waste") or {}
+    h = rep.get("history") or {}
+    out = {
+        "scope": rep.get("scope"),
+        "overall_score": rep.get("overall_score"),
+        "session_count": rep.get("session_count"),
+        "sessions": [{
+            "title": snippet(x.get("title") or x.get("first_prompt") or x.get("session_id", "")[:8], 60),
+            "score": x.get("score"),
+            "score_reasons": x.get("score_reasons") or [],
+            "prompts": x.get("prompts"),
+            "cost_usd": x.get("cost_usd"),
+            **({"partial": True} if x.get("partial") else {}),
+        } for x in below[:max_sessions]],
+        "sessions_not_shown": {"below_100": max(0, len(below) - max_sessions),
+                               "clean_100": len(sessions) - len(below)},
+        "totals": {k: t.get(k, 0) for k in ("prompts", "tool_calls", "tool_errors", "corrections", "interrupts",
+                                            "test_runs", "red_to_green", "tests_left_failing")},
+        "findings": [{k: f[k] for k in ("issue", "fix", "examples") if f.get(k)}
+                     for f in (rep.get("findings") or [])[:max_findings]],
+    }
+    if (w.get("total") or {}).get("extra_requests"):
+        out["waste"] = {
+            "total": {k: w["total"].get(k) for k in ("extra_requests", "output_tokens", "usd")},
+            "share_pct": {k: (w.get("share_pct") or {}).get(k) for k in ("requests", "output_tokens")},
+            "top": {k: {f: v.get(f) for f in ("events", "extra_requests", "output_tokens", "usd")}
+                    for k, v in list((w.get("by_kind") or {}).items())[:max_kinds]},
+        }
+    if h.get("weekly"):
+        out["history"] = {"weekly": [{"week": x["week"], "avg_score": x["avg_score"]} for x in h["weekly"]]}
+    if rep.get("rules_effect"):
+        out["rules_effect"] = [{
+            "date": e["date"], "kind": e["kind"], "line": snippet(e["line"], 80),
+            "before": (e.get("before") or {}).get("per_session"), "after": (e.get("after") or {}).get("per_session"),
+            "sessions_after": (e.get("after") or {}).get("sessions", 0), "verdict": e["verdict"],
+        } for e in rep["rules_effect"]]
+    if rep.get("html_report"):
+        out["html_report"] = rep["html_report"]
+    return out
+
+
 def write_html(rep, path):
     """Write the HTML report next to this script's module and return its absolute path."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -998,7 +1044,8 @@ def main(argv=None):
     ap.add_argument("--all-projects", action="store_true", help="score sessions from every project")
     ap.add_argument("--days", type=int, default=7, help="only sessions active in the last N days (default 7)")
     ap.add_argument("--session", help="score one session by id (prefix ok)")
-    ap.add_argument("--format", choices=("md", "json"), default="md")
+    ap.add_argument("--format", choices=("md", "json", "brief"), default="md",
+                    help="md: readable summary; json: the full report; brief: the compact JSON /retro reads")
     ap.add_argument("--include-current", action="store_true",
                     help="also score the session running this command (skipped by default)")
     ap.add_argument("--root", default=os.path.join(os.path.expanduser("~"), ".claude", "projects"),
@@ -1065,7 +1112,12 @@ def main(argv=None):
         if a.open:
             import webbrowser
             webbrowser.open(pathlib.Path(rep["html_report"]).as_uri())
-    print(json.dumps(rep, indent=2) if a.format == "json" else markdown(rep))
+    if a.format == "json":
+        print(json.dumps(rep, indent=2))
+    elif a.format == "brief":
+        print(json.dumps(brief(rep), separators=(",", ":"), ensure_ascii=False))
+    else:
+        print(markdown(rep))
     return 0
 
 
