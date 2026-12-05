@@ -8,7 +8,7 @@
 session scores · error kinds · token-waste measurement · CLAUDE.md fixes · before/after tracking
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![Version 0.2.1](https://img.shields.io/badge/version-0.2.1-blue)
+![Version 0.2.2](https://img.shields.io/badge/version-0.2.2-blue)
 ![Python standard library only](https://img.shields.io/badge/python-stdlib%20only-3776AB?logo=python&logoColor=white)
 [![Tests](https://github.com/hvp004/agent-retro/actions/workflows/tests.yml/badge.svg)](https://github.com/hvp004/agent-retro/actions/workflows/tests.yml)
 ![No network](https://img.shields.io/badge/network-none-success)

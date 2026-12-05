@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.2 — 2026-12-02
+
+Retro Lite ships alongside as its own plugin and version ([retro-lite-v0.1.0](https://github.com/hvp004/agent-retro/releases/tag/retro-lite-v0.1.0)).
 
 - `/agent-retro:retro` reads a compact summary (`--format brief`) instead of the full JSON report: about 95% fewer tokens in your conversation (a 30-day, all-projects run drops from ~19,900 to ~930 tokens). The full report is still `--format json`.
 - Before/after now measures rules aimed at interrupts, undone edits, retries, failing tests and permission denials from the right counts ([#18](https://github.com/hvp004/agent-retro/pull/18)).
