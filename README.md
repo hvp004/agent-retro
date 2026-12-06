@@ -8,7 +8,7 @@
 session scores · error kinds · token-waste measurement · CLAUDE.md fixes · before/after tracking
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![Version 0.2.3](https://img.shields.io/badge/version-0.2.3-blue)
+[![Release v0.2.3](https://img.shields.io/badge/release-v0.2.3-3fb950?logo=github&logoColor=white)](https://github.com/hvp004/agent-retro/releases/tag/v0.2.3)
 ![Python standard library only](https://img.shields.io/badge/python-stdlib%20only-3776AB?logo=python&logoColor=white)
 [![Tests](https://github.com/hvp004/agent-retro/actions/workflows/tests.yml/badge.svg)](https://github.com/hvp004/agent-retro/actions/workflows/tests.yml)
 ![No network](https://img.shields.io/badge/network-none-success)
@@ -22,6 +22,23 @@ Retro (`agent-retro`) scores your agent's sessions from local logs, shows what i
 ![agent-retro HTML report (demo data): tiles for overall score 82/100 up 3 on the week before, 12 sessions, 4 corrections and 32 tool errors; a line chart of the weekly average score rising from 71 to 82 over seven weeks; a table of the lowest-scoring sessions with reason chips such as -18: 14 tool errors; and findings, each with a Copy button for its fix.](docs/images/html-report-dark.png#gh-dark-mode-only)
 
 <sub>The HTML report, shown with demo data.</sub>
+
+## Index
+1. [Why](#why)
+2. [What you get](#what-you-get)
+3. [Results](#results)
+4. [Quickstart](#quickstart)
+   - [Retro Lite](#retro-lite)
+5. [How it works](#how-it-works)
+6. [Apply fixes](#apply-fixes)
+7. [Privacy](#privacy)
+8. [Engineering highlights](#engineering-highlights)
+9. [Commands](#commands)
+10. [Docs](#docs)
+11. [Develop](#develop)
+12. [Roadmap](#roadmap)
+13. [Author](#author)
+14. [License](#license)
 
 ## Why
 
@@ -158,9 +175,11 @@ claude plugin validate . --strict
 claude plugin validate ./plugins/agent-retro --strict
 ```
 
+There's also a `claude plugin eval` suite that checks what Claude writes from the analyzer's output. It needs Linux or macOS, and it can't pass yet because of a Claude Code sandbox issue: see [plugins/agent-retro/evals/README.md](plugins/agent-retro/evals/README.md).
+
 ## Roadmap
 
-- Golden-task regression evals: replay fixed tasks after changing CLAUDE.md, skills or models, and compare
+- Golden-task regression evals: replay fixed tasks after changing CLAUDE.md, skills or models, and compare. The first `claude plugin eval` cases are in; they're waiting on a Claude Code sandbox fix.
 - Which skills and MCP tools actually get used, and what their descriptions cost in context
 
 ## Author
