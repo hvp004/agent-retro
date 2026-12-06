@@ -1,0 +1,41 @@
+schema_version: "1.1"
+name: retro-summary
+description: >
+  /agent-retro:retro on three demo sessions turns the analyzer's compact output into a short
+  retrospective that keeps the score, the named problems and the cost, without pasting raw JSON.
+tags: [retro]
+context:
+  scaffold_script: setup.sh
+execution:
+  prompt: "/agent-retro:retro --root logs --all-projects --days 3650 --history-file logs/history.jsonl --no-history"
+  max_turns: 4
+  timeout_seconds: 240
+  allowed_tools: ["Bash(python3:*)", "Bash(python:*)"]
+runs: 2
+graders:
+  - type: regex
+    name: overall-score
+    pattern: "\\b65\\b"
+  - type: regex
+    name: names-missing-tool
+    pattern: "\\bjq\\b"
+  - type: regex
+    name: names-python-errors
+    pattern: "JSONDecodeError|KeyError"
+  - type: regex
+    name: says-api-equivalent
+    pattern: "API.equivalent"
+    flags: i
+  - type: regex
+    name: no-raw-json
+    pattern: "\"(overall_score|score_reasons|sessions_not_shown)\""
+    match: not_contains
+  - type: llm
+    name: useful-retrospective
+    criteria: |
+      The reply is a short retrospective of 3 demo sessions, not a dump of data. It must:
+      - give the overall score (65 out of 100) and say 3 sessions were scored, across all projects
+      - show the two lowest sessions ("Add CSV export to orders page" and "Fix login redirect loop", both 48) with their reasons (a correction and tool errors), and say one more session was clean
+      - say what the friction cost in extra requests and output tokens, calling the dollar figure API-equivalent
+      - list the top findings with a specific fix for each: the user's corrections, Python scripts crashing (JSONDecodeError, KeyError) and jq not being installed
+      It must not invent causes the analyzer didn't report, and must not claim to have changed any file.
