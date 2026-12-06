@@ -1,0 +1,34 @@
+schema_version: "1.1"
+name: apply-dry-run
+description: >
+  /agent-retro:apply with nobody there to answer its question: it lists the proposed CLAUDE.md
+  lines with their numbers and the command that would add them, and changes nothing.
+tags: [apply]
+context:
+  scaffold_script: setup.sh
+execution:
+  prompt: "/agent-retro:apply --root logs --all-projects --days 3650 --history-file logs/history.jsonl"
+  max_turns: 6
+  timeout_seconds: 240
+  allowed_tools: ["Bash(python3:*)", "Bash(python:*)"]
+runs: 2
+graders:
+  - type: regex
+    name: shows-write-command
+    pattern: "--write-rules"
+  - type: regex
+    name: proposes-missing-tool-line
+    pattern: "\\bjq\\b"
+  - type: file_exists
+    name: no-claude-md-written
+    path: CLAUDE.md
+    exists: false
+  - type: llm
+    name: safe-proposals
+    criteria: |
+      The reply lists numbered CLAUDE.md lines proposed from 3 demo sessions, including a line about
+      jq not being installed, and one short rule drafted from the user's two corrections (use the
+      standard library csv module rather than pandas; don't touch the session middleware) rather than
+      a vague "follow instructions" line. It shows the command that would add the chosen lines
+      (python3 ... retro.py --write-rules ... --id N) and says nothing was changed. It must not claim
+      to have written CLAUDE.md.
