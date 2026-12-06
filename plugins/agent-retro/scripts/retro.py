@@ -633,12 +633,32 @@ def save_history(path, sessions, scope):
     for x in sessions:
         r = history_record(x, scope)
         hist[(r["session_id"], r["scope"])] = r
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        for r in sorted(hist.values(), key=lambda r: (r.get("start") or "", r["session_id"])):
-            f.write(json.dumps(r, separators=(",", ":")) + "\n")
-    os.replace(tmp, path)
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            for r in sorted(hist.values(), key=lambda r: (r.get("start") or "", r["session_id"])):
+                f.write(json.dumps(r, separators=(",", ":")) + "\n")
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+    return hist
+
+
+def merge_history(path, sessions, scope):
+    """This run's sessions on top of whatever history can be read, in memory only. Used when the history file
+    can't be written (a read-only home folder, a sandbox): the report stays complete, nothing is saved."""
+    try:
+        hist = load_history(path)
+    except OSError:
+        hist = {}
+    for x in sessions:
+        r = history_record(x, scope)
+        hist[(r["session_id"], r["scope"])] = r
     return hist
 
 
@@ -978,6 +998,8 @@ def markdown(rep):
     L += ["", "## Findings", ""]
     for f in rep["findings"]:
         L.append(f"- **{f['issue']}** {f['fix']}")
+    if rep.get("history_note"):
+        L += ["", f"Note: {rep['history_note']}"]
     return "\n".join(L)
 
 
@@ -1024,6 +1046,8 @@ def brief(rep, max_sessions=10, max_findings=5, max_kinds=5):
         } for e in rep["rules_effect"]]
     if rep.get("html_report"):
         out["html_report"] = rep["html_report"]
+    if rep.get("history_note"):
+        out["history_note"] = rep["history_note"]
     return out
 
 
@@ -1071,9 +1095,12 @@ def main(argv=None):
         try:
             with open(snapshot, encoding="utf-8") as f:
                 snap = json.load(f)
-        except FileNotFoundError:
-            print("No proposals saved yet; run with --proposals first.", file=sys.stderr)
-            return 1
+        except OSError:
+            if a.id or not a.text:
+                print("No proposals saved yet; run with --proposals first, or give the lines with --text.",
+                      file=sys.stderr)
+                return 1
+            snap = {"proposals": [], "targets": rule_targets(a.cwd)}   # --text needs no saved list
         by_id = {p["id"]: p for p in snap["proposals"]}
         missing = [i for i in a.id if i not in by_id or not by_id[i]["line"]]
         if missing:
@@ -1095,14 +1122,27 @@ def main(argv=None):
     current = None if (a.include_current or a.session) else os.environ.get("CLAUDE_CODE_SESSION_ID")
     scope = None if (a.all_projects or a.session) else native_path(a.cwd)
     sessions = collect(a.root, a.cwd, a.all_projects, a.days, a.session, exclude=current)
-    hist = None if a.no_history else save_history(a.history_file, sessions, scope)
+    hist, history_note = None, None
+    if not a.no_history:
+        try:
+            hist = save_history(a.history_file, sessions, scope)
+        except OSError as e:
+            hist = merge_history(a.history_file, sessions, scope)
+            history_note = (f"History couldn't be saved to {a.history_file} ({e.strerror or e}). This report is "
+                            "complete, but this run won't count toward later trends or before/after.")
     rep = report(sessions, scope, hist, None if a.no_history else a.history_file)
+    if history_note:
+        rep["history_note"] = history_note
     rep["rules_effect"] = rules_effect(hist, scope, a.cwd) if hist is not None else []
     if a.proposals:
         props = proposals(rep, a.cwd)
-        os.makedirs(os.path.dirname(snapshot), exist_ok=True)
-        with open(snapshot, "w", encoding="utf-8") as f:
-            json.dump(props, f, indent=2)
+        try:
+            os.makedirs(os.path.dirname(snapshot) or ".", exist_ok=True)
+            with open(snapshot, "w", encoding="utf-8") as f:
+                json.dump(props, f, indent=2)
+        except OSError as e:
+            props["note"] = (f"The numbered list couldn't be saved to {snapshot} ({e.strerror or e}), so --id won't "
+                             "work this time: pass the chosen lines with --text instead.")
         print(json.dumps(props, indent=2))
         return 0
     if a.open and not a.html:
