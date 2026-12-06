@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Retro no longer crashes when it can't write its own files, for example under Claude Code's sandbox mode, which blocks writes outside the project. `/agent-retro:retro` still gives the full report and says the history wasn't saved; `/agent-retro:apply` still lists its lines and adds the ticked ones with `--text`.
+
 ## 0.2.2 — 2026-12-02
 
 Retro Lite ships alongside as its own plugin and version ([retro-lite-v0.1.0](https://github.com/hvp004/agent-retro/releases/tag/retro-lite-v0.1.0)).

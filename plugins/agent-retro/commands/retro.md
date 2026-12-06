@@ -21,5 +21,6 @@ The compact JSON above is agent-retro's analysis of the user's local Claude Code
 - The top 3 `findings` in the order given, each as its `issue` followed by its `fix`. Keep the named details (which tool is missing, which site is blocked, which Python error) — they make the fix specific. Do not guess causes the analyzer didn't report. Where it helps, phrase the fix as a ready-to-paste CLAUDE.md line.
 - If there is no JSON or `sessions` is empty and `session_count` is 0, say no sessions matched for this folder and suggest `/agent-retro:retro --days 30` or `--all-projects`.
 - If the JSON has `html_report`, end with one line giving that path so the user can open the page. Do not open it yourself.
+- If the JSON has `history_note`, end with one line saying the history file couldn't be saved and why (from the note), so this run won't count toward trends or before/after. The report itself is complete.
 
 Keep it brief. Do not paste the raw JSON. Do not quote the user's prompts beyond the short snippets the analyzer already provides.

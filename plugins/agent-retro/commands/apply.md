@@ -24,7 +24,7 @@ The JSON above lists numbered `proposals`: CLAUDE.md lines that address the user
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/retro.py" --write-rules project --id 1 --id 4 --text "A drafted rule"
    ```
 
-   Use `--write-rules user` when they chose "Just me". Fall back to `python` if `python3` is not found.
+   Use `--write-rules user` when they chose "Just me". Fall back to `python` if `python3` is not found. If the JSON has a `note` (the numbered list couldn't be saved), pass every ticked line with `--text` instead of `--id`, and say why in one line.
 6. Show the `diff` from the output in a ```diff block, say which file changed, and list anything in `skipped_already_there`. Then mention `manual_review` items in one line each.
 
 If you can't ask questions (a non-interactive run), print the proposed lines with their numbers and the command to add them, and change nothing.
