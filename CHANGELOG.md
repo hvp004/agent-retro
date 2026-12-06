@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.2.3 — 2026-12-05
 
-- Retro no longer crashes when it can't write its own files, for example under Claude Code's sandbox mode, which blocks writes outside the project. `/agent-retro:retro` still gives the full report and says the history wasn't saved; `/agent-retro:apply` still lists its lines and adds the ticked ones with `--text`.
+- Retro no longer crashes when it can't write its own files, for example under Claude Code's sandbox mode, which blocks writes outside the project. `/agent-retro:retro` still gives the full report and says the history wasn't saved; `/agent-retro:apply` still lists its lines and adds the ticked ones with `--text` ([#22](https://github.com/hvp004/agent-retro/pull/22)).
+- An eval suite for `claude plugin eval` (`plugins/agent-retro/evals/`): `/agent-retro:retro` and `/agent-retro:apply` on three demo sessions, graded on what Claude writes from the analyzer's output. It runs on Linux and macOS, but its write-up graders can't pass yet: Claude Code's eval sandbox blocks the command's temp file ([#23](https://github.com/hvp004/agent-retro/pull/23)).
 
 ## 0.2.2 — 2026-12-02
 
