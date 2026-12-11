@@ -1,6 +1,5 @@
 ---
 description: Look back over this conversation, find what went wrong, and pick short rules for the rest of the session
-allowed-tools: AskUserQuestion
 disable-model-invocation: true
 ---
 

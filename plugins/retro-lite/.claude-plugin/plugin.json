@@ -1,7 +1,7 @@
 {
   "name": "retro-lite",
   "displayName": "Retro Lite",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Look back over the conversation you're in, find what went wrong, and pick short rules for the rest of the session. Instructions only; it opens no files and saves nothing.",
   "author": {
     "name": "Harsh Pandya",
