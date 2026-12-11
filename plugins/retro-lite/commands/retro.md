@@ -1,16 +1,16 @@
 ---
-description: Find the mistakes your coding agent keeps repeating in recent Claude Code sessions, and turn them into CLAUDE.md rules you pick
+description: Find the mistakes your coding agent keeps repeating in recent Claude Code sessions, and turn them into rules you pick
 argument-hint: "[number of recent sessions, default 20]"
 allowed-tools: Read, Grep, Glob
 ---
 
-Review the user's recent Claude Code sessions for mistakes that keep repeating, then offer CLAUDE.md rules that would prevent them. Use only the Glob, Grep and Read tools to look at the logs, never a shell. Count with Grep; don't read whole log files into the conversation.
+Review the user's recent Claude Code sessions for mistakes that keep repeating, then offer rules that would prevent them. Use only the Glob, Grep and Read tools to look at the logs, never a shell. Count with Grep; don't read whole log files into the conversation.
 
 ## 1. Find the sessions
 
 The session logs are JSONL files in the `projects` folder inside the user's Claude Code folder: `~/.claude/projects/<project>/<session>.jsonl` (on Windows, `C:\Users\<name>\.claude\projects\…`). Only look inside that `projects` folder, never elsewhere under `.claude`.
 
-Use Glob with pattern `**/*.jsonl` in that folder. Glob lists the newest files first. Ignore files inside `subagents` folders: those are helper agents, not sessions. Keep the newest N sessions, where N is the number in the arguments ($ARGUMENTS) or 20 if none is given. Skip the session you're running in, if you can tell which it is.
+Use Glob with pattern `*/*.jsonl` in that folder. That leaves out the deeper `subagents` folders, which hold helper agents, not sessions. Glob sorts by modification time, but the direction varies and is often oldest first, so check it: run Grep on the first and the last file listed with `output_mode: "content"`, `-o: true`, `head_limit: 1` and the pattern `"timestamp":"[^"]+`, and see which is later. If Glob says its list was cut short, run it once per project folder instead and compare the newest files the same way. Keep the newest N sessions, where N is the number the user gave with the command, or 20 if they gave none. Skip the session you're running in, if you can tell which it is.
 
 ## 2. Count each problem
 
@@ -40,15 +40,15 @@ For details worth naming in a fix, run these with `output_mode: "content"`, `-o:
 Keep it short:
 - One line: how many sessions you looked at, how many tool errors, interrupts and corrections.
 - A table of the problems that happened, most frequent first: times, sessions, and named details (which tools, which sites).
-- One line saying these are counts of known patterns, not a full analysis, and that the full version (scores, cost in tokens, trends, an HTML report) is the `agent-retro` plugin at https://github.com/hvp004/agent-retro.
+- One line saying these are counts of known patterns, not a full analysis, and that the full version (scores, cost in tokens, trends, an HTML report) is the `agent-retro` plugin by the same author.
 
 ## 4. Offer fixes
 
 For each problem that happened at least twice, take its rule from this table, filling in the named details:
 
-| Problem | Rule for CLAUDE.md |
+| Problem | Rule |
 |---|---|
-| Shell quoting broke | Write multi-line scripts to a file and run the file; don't inline them in bash -c or PowerShell one-liners. |
+| Shell quoting broke | Write multi-line scripts to a file and run the file; don't squeeze them into a one-line shell command. |
 | Missing tool or package | These aren't installed here: {names}. Don't call them; use an alternative or ask before installing. |
 | Edit didn't match the file | Re-read a file right before editing it if a script or formatter may have changed it, and copy the exact text. |
 | Python script crashed | Run Python from a .py file rather than inline, and check inputs such as JSON and text encodings before parsing them. |
@@ -60,8 +60,8 @@ For each problem that happened at least twice, take its rule from this table, fi
 Read the project's `CLAUDE.md` (in the current folder) and `~/.claude/CLAUDE.md` if they exist, and drop any rule already in either.
 
 Ask with one AskUserQuestion call holding two questions:
-- "Which lines should be added to CLAUDE.md?": `multiSelect: true`, up to four options. Label: 2–5 words naming the habit. Description: the exact line, then " — " and the problem it fixes.
-- "Where should they go?": first option "This project (Recommended)" with the project CLAUDE.md path as its description; second option "Just me, every project" with `~/.claude/CLAUDE.md`.
+- "Which rules should be added?": `multiSelect: true`, up to four options. Label: 2–5 words naming the habit. Description: the exact line, then " — " and the problem it fixes.
+- "Where should they go?": first option "This project (Recommended)" with that project file's path as its description; second option "Just me, every project" with `~/.claude/CLAUDE.md`.
 
 If nothing is ticked, say nothing changed and stop. Otherwise add only the ticked lines to the chosen file with the Edit tool (or Write if the file doesn't exist yet), under a heading `## From retro-lite (YYYY-MM-DD)` with today's date, one `- ` bullet per line, leaving everything else in the file as it was. Then show what was added.
 
