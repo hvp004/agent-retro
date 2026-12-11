@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Retro Lite 0.1.1**: the Claude directory's automatic text check refused 0.1.0. Removed the install commands from its README, the web address and argument variable from its command, and every mention of CLAUDE.md that isn't needed to read or edit that file. Same problems counted, same rules offered.
+- Retro Lite now picks the newest sessions. It assumed Glob lists the newest files first, but Glob can list the oldest first, so it could review the wrong ones.
+
 ## 0.2.3 — 2026-12-05
 
 - Retro no longer crashes when it can't write its own files, for example under Claude Code's sandbox mode, which blocks writes outside the project. `/agent-retro:retro` still gives the full report and says the history wasn't saved; `/agent-retro:apply` still lists its lines and adds the ticked ones with `--text` ([#22](https://github.com/hvp004/agent-retro/pull/22)).
