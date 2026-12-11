@@ -4,6 +4,7 @@
 
 - **Retro Lite 0.1.1**: the Claude directory's automatic text check refused 0.1.0. Removed the install commands from its README, the web address and argument variable from its command, and every mention of CLAUDE.md that isn't needed to read or edit that file. Same problems counted, same rules offered.
 - Retro Lite now picks the newest sessions. It assumed Glob lists the newest files first, but Glob can list the oldest first, so it could review the wrong ones.
+- **Retro Lite 0.1.2**: finds the newest end of the list by each log's last record instead of its first, which could be wrong when a session ran for days. It also skips names that come from text quoting an error.
 
 ## 0.2.3 — 2026-12-05
 

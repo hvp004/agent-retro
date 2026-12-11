@@ -1,7 +1,7 @@
 {
   "name": "retro-lite",
   "displayName": "Retro Lite",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Find the mistakes your coding agent keeps repeating in recent Claude Code sessions, and turn them into rules you pick. Instructions only; nothing leaves your machine.",
   "author": {
     "name": "Harsh Pandya",

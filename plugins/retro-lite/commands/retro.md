@@ -10,7 +10,7 @@ Review the user's recent Claude Code sessions for mistakes that keep repeating, 
 
 The session logs are JSONL files in the `projects` folder inside the user's Claude Code folder: `~/.claude/projects/<project>/<session>.jsonl` (on Windows, `C:\Users\<name>\.claude\projects\…`). Only look inside that `projects` folder, never elsewhere under `.claude`.
 
-Use Glob with pattern `*/*.jsonl` in that folder. That leaves out the deeper `subagents` folders, which hold helper agents, not sessions. Glob sorts by modification time, but the direction varies and is often oldest first, so check it: run Grep on the first and the last file listed with `output_mode: "content"`, `-o: true`, `head_limit: 1` and the pattern `"timestamp":"[^"]+`, and see which is later. If Glob says its list was cut short, run it once per project folder instead and compare the newest files the same way. Keep the newest N sessions, where N is the number the user gave with the command, or 20 if they gave none. Skip the session you're running in, if you can tell which it is.
+Use Glob with pattern `*/*.jsonl` in that folder. That leaves out the deeper `subagents` folders, which hold helper agents, not sessions. Glob sorts by modification time, but the direction varies and is often oldest first, so compare the first and the last file listed: for each, run Grep with the pattern `"timestamp":"[^"]+"[^{}]*\}$` and `output_mode: "count"`, then again with `output_mode: "content"`, `-o: true`, `offset: count-1` and `head_limit: 1`. That gives the time of the file's last record; the later one is at the newest end of the list. If Glob says its list was cut short, run it once per project folder instead and compare the newest files the same way. Keep the newest N sessions, where N is the number the user gave with the command, or 20 if they gave none. Skip the session you're running in, if you can tell which it is.
 
 ## 2. Count each problem
 
@@ -34,6 +34,8 @@ For details worth naming in a fix, run these with `output_mode: "content"`, `-o:
 - Missing tools: `[A-Za-z0-9_.-]+: command not found|The term '[^']+' is not recognized|No module named '[^']+'|[A-Za-z0-9_.-]+ is not installed`
 - Blocked sites: `user agent: \['[^']+'\]`
 - Your corrections: the correction pattern above with `-o: false`, `output_mode: "content"`, `head_limit: 6`. Quote at most the first 60 characters of each.
+
+The first two searches can also match text that only quotes an error. Leave out anything that isn't a real tool, package or site name, and name no more tools than the count above supports.
 
 ## 3. Write the retro
 
