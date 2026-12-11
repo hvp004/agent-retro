@@ -1,27 +1,42 @@
-![Retro Lite icon](.claude-plugin/icon.png)
-
 # Retro Lite
 
-Find the mistakes your coding agent keeps repeating, and turn them into rules you pick.
+Look back over the conversation you're in, find what went wrong, and pick short rules for the rest of the session.
 
-Retro Lite looks at your most recent Claude Code sessions and counts the problems that waste the most time: shell scripts that won't parse, tools that aren't installed, edits to files that changed underneath the agent, Python crashes, blocked websites, missing paths, and the times you had to interrupt or correct the agent. It then proposes one-line rules for the problems that keep coming back. You tick the ones you want, and only those are added.
+Long sessions go wrong in the same few ways: a tool that isn't installed gets called again, an instruction gets forgotten, a fix is tried twice. Retro Lite has Claude review the current conversation, list those problems, and suggest up to four one-line rules. You tick the ones you want, and Claude follows them until the session ends.
 
-## Use
+## Examples
 
-```
-/retro-lite:retro          # the 20 most recent sessions
-/retro-lite:retro 50       # the 50 most recent
-```
+1. **Partway through a long session.** Get a list of what has gone wrong so far, and tick rules for the rest of it:
+
+   ```
+   /retro-lite:retro
+   ```
+
+2. **After you've corrected Claude a few times.** Run the same command, then ask about a correction that matters to you:
+
+   ```
+   Make the second rule stricter: always ask before you delete anything.
+   ```
+
+3. **At the end of a session.** Run it once more, then ask for a recap you can copy:
+
+   ```
+   Give me the rules I picked as a plain list, with the problem each one prevents.
+   ```
 
 ## What it reads, writes and sends
 
-- **Instructions only.** Retro Lite contains no code. Claude uses its own Glob, Grep and Read tools.
-- **Reads** your Claude Code session logs in `~/.claude/projects/`, counting matches rather than loading whole logs, and your `CLAUDE.md` files, to skip rules you already have.
-- **Writes** rules to the `CLAUDE.md` you choose, only the ones you tick. The edit goes through Claude Code's normal permission settings.
-- **Sends** nothing anywhere. The counts and short snippets become part of your Claude conversation, like anything else you ask Claude.
+- **Instructions only.** Retro Lite contains no code.
+- **Reads** only the conversation you run it in. It opens no files and no earlier conversations.
+- **Writes** nothing. The rules you tick apply until the session ends. They're shown as text, so you can copy any you want to keep.
+- **Sends** nothing anywhere else. The review is part of your Claude conversation, like anything else you ask Claude.
 
-Works in Claude Code, where the session logs live.
+## Limits
 
-## Want scores, costs and trends?
+- The counts are Claude's own reading of the conversation, so treat them as approximate.
+- In a very long session, Claude may have only a summary of the early part, and can miss problems from it.
+- It can't tell you what repeats across sessions.
 
-The full version, **Retro** (`agent-retro`), adds a 0–100 score per session with reasons, what friction cost in requests and tokens, weekly trends, before/after tracking for every rule you add, and an HTML report: https://github.com/hvp004/agent-retro
+If it says nothing went wrong but you remember a problem, mention the problem and run it again.
+
+Source, issues, and a fuller version that scores sessions over time: https://github.com/hvp004/agent-retro

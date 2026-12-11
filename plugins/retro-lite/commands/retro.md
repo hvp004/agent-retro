@@ -1,68 +1,45 @@
 ---
-description: Find the mistakes your coding agent keeps repeating in recent Claude Code sessions, and turn them into rules you pick
-argument-hint: "[number of recent sessions, default 20]"
-allowed-tools: Read, Grep, Glob
+description: Look back over this conversation, find what went wrong, and pick short rules for the rest of the session
+allowed-tools: AskUserQuestion
+disable-model-invocation: true
 ---
 
-Review the user's recent Claude Code sessions for mistakes that keep repeating, then offer rules that would prevent them. Use only the Glob, Grep and Read tools to look at the logs, never a shell. Count with Grep; don't read whole log files into the conversation.
+Review the conversation you are in now, then offer short rules that would prevent the same problems for the rest of it.
 
-## 1. Find the sessions
+Use only what is already in this conversation. Don't open, search or change any file, don't run anything, and don't look for other conversations. The only tool to use is AskUserQuestion, in step 3.
 
-The session logs are JSONL files in the `projects` folder inside the user's Claude Code folder: `~/.claude/projects/<project>/<session>.jsonl` (on Windows, `C:\Users\<name>\.claude\projects\…`). Only look inside that `projects` folder, never elsewhere under `.claude`.
+## 1. Find what went wrong
 
-Use Glob with pattern `*/*.jsonl` in that folder. That leaves out the deeper `subagents` folders, which hold helper agents, not sessions. Glob sorts by modification time, but the direction varies and is often oldest first, so check it: run Grep on the first and the last file listed with `output_mode: "content"`, `-o: true`, `head_limit: 1` and the pattern `"timestamp":"[^"]+`, and see which is later. If Glob says its list was cut short, run it once per project folder instead and compare the newest files the same way. Keep the newest N sessions, where N is the number the user gave with the command, or 20 if they gave none. Skip the session you're running in, if you can tell which it is.
+Go through the conversation from the start and note each time one of these happened:
 
-## 2. Count each problem
+- **You were corrected:** the user said something was wrong, repeated an instruction, or asked for work to be undone.
+- **You were stopped:** the user interrupted you or declined an action.
+- **An action failed:** an error came back from a tool, such as a script that crashed, a program that isn't installed, a path that doesn't exist, or an edit that didn't match the file.
+- **You repeated yourself:** you tried the same failing approach more than once, or redid work.
 
-For each pattern below, run Grep on the `projects` folder with `glob: "*.jsonl"`, `output_mode: "count"`, and the pattern exactly as written. Grep reports a count per file; add up only the counts for the session files you kept, and note how many of those sessions had at least one. The patterns only match real tool results and your typed prompts, not text that merely quotes an error.
+Count only what you can point to in the conversation. Don't count text that merely quotes or discusses an error. If the start of the conversation is only available to you as a summary, say that earlier problems may be missing.
 
-| Problem | Grep pattern |
-|---|---|
-| Tool errors (all) | `^\{"parentUuid".*"type":"user".*"tool_result".*"is_error":true` |
-| Shell quoting broke | `^\{"parentUuid".*"type":"user".*"tool_result".*(?:unexpected EOF while looking for matching\|syntax error near unexpected token\|ParserError).*"is_error":true` |
-| Missing tool or package | `^\{"parentUuid".*"type":"user".*"tool_result".*(?:command not found\|is not recognized as the name of a cmdlet\|is not installed\|No module named).*"is_error":true` |
-| Edit didn't match the file | `^\{"parentUuid".*"type":"user".*"tool_result".*(?:File has been modified since read\|String to replace not found).*"is_error":true` |
-| Python script crashed | `^\{"parentUuid".*"type":"user".*"tool_result".*Traceback \(most recent call last\).*"is_error":true` |
-| Website blocked | `^\{"parentUuid".*"type":"user".*"tool_result".*not accessible to our user agent.*"is_error":true` |
-| File or folder not found | `^\{"parentUuid".*"type":"user".*"tool_result".*(?:No such file or directory\|Cannot find path).*"is_error":true` |
-| You interrupted | `^\{"parentUuid".*"type":"user".*"text":"\[Request interrupted by user` |
-| You corrected the agent | `^\{"parentUuid".*"type":"user","message":\{"role":"user","content":(?:"\|\[\{"type":"text","text":")(?:[Nn]o[ ,.!]\|[Nn]ope\b\|[Dd]on.?t\b\|[Ii]nstead\b\|[Ww]rong\b\|[Ww]hy did you\|[Ii] said\b\|[Uu]ndo\b\|[Ss]top\b\|[Nn]ever\b)` |
-
-(In the table, `\|` means a plain `|` in the pattern.)
-
-For details worth naming in a fix, run these with `output_mode: "content"`, `-o: true` and `head_limit: 200`, and collect the distinct names from the session files you kept:
-- Missing tools: `[A-Za-z0-9_.-]+: command not found|The term '[^']+' is not recognized|No module named '[^']+'|[A-Za-z0-9_.-]+ is not installed`
-- Blocked sites: `user agent: \['[^']+'\]`
-- Your corrections: the correction pattern above with `-o: false`, `output_mode: "content"`, `head_limit: 6`. Quote at most the first 60 characters of each.
-
-## 3. Write the retro
+## 2. Write the retro
 
 Keep it short:
-- One line: how many sessions you looked at, how many tool errors, interrupts and corrections.
-- A table of the problems that happened, most frequent first: times, sessions, and named details (which tools, which sites).
-- One line saying these are counts of known patterns, not a full analysis, and that the full version (scores, cost in tokens, trends, an HTML report) is the `agent-retro` plugin by the same author.
 
-## 4. Offer fixes
+- One line: how many corrections, stops and failed actions you found. If a number is an estimate, say "about".
+- A table of the problems, most costly first: what happened, how many times, and one specific example in at most 12 words.
 
-For each problem that happened at least twice, take its rule from this table, filling in the named details:
+If nothing went wrong, say so in one line and stop.
 
-| Problem | Rule |
-|---|---|
-| Shell quoting broke | Write multi-line scripts to a file and run the file; don't squeeze them into a one-line shell command. |
-| Missing tool or package | These aren't installed here: {names}. Don't call them; use an alternative or ask before installing. |
-| Edit didn't match the file | Re-read a file right before editing it if a script or formatter may have changed it, and copy the exact text. |
-| Python script crashed | Run Python from a .py file rather than inline, and check inputs such as JSON and text encodings before parsing them. |
-| Website blocked | Don't search or fetch {names}; it's blocked for the agent. |
-| File or folder not found | List a folder before using a path inside it, and use one path style consistently. |
-| You interrupted | Before a multi-step task, give a two or three line plan first. |
-| You corrected the agent | Draft one short rule (at most 25 words, plain text) for the most common theme in the quoted corrections. |
+## 3. Offer rules
 
-Read the project's `CLAUDE.md` (in the current folder) and `~/.claude/CLAUDE.md` if they exist, and drop any rule already in either.
+Draft up to four rules. Each must come from a problem in the table that happened at least twice, or that the user corrected even once. Each is one sentence of at most 25 words that says what to do, and is specific to this work. Skip anything the user has already told you to do as a standing instruction, unless you broke it; then restate it more precisely.
 
-Ask with one AskUserQuestion call holding two questions:
-- "Which rules should be added?": `multiSelect: true`, up to four options. Label: 2–5 words naming the habit. Description: the exact line, then " — " and the problem it fixes.
-- "Where should they go?": first option "This project (Recommended)" with that project file's path as its description; second option "Just me, every project" with `~/.claude/CLAUDE.md`.
+If no problem qualifies, say there is nothing worth a rule and stop.
 
-If nothing is ticked, say nothing changed and stop. Otherwise add only the ticked lines to the chosen file with the Edit tool (or Write if the file doesn't exist yet), under a heading `## From retro-lite (YYYY-MM-DD)` with today's date, one `- ` bullet per line, leaving everything else in the file as it was. Then show what was added.
+Ask one AskUserQuestion question: "Which rules should I follow for the rest of this session?" Set `multiSelect` to true, with one option per rule. Label: two to five words naming the habit. Description: the exact rule, then the problem it prevents. If there is only one rule, offer it along with a second option, "None".
 
-If you can't ask questions (a non-interactive run), print the proposed lines and change nothing.
+Then:
+
+- Follow the ticked rules from now until this conversation ends.
+- List them once as plain text, so the user can copy them if they want to keep them. Don't save them anywhere.
+- If none are ticked, say nothing changed.
+
+If you can't ask questions, list the rules as suggestions and don't adopt any.
