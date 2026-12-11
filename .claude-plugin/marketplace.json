@@ -25,7 +25,7 @@
       "name": "retro-lite",
       "source": "./plugins/retro-lite",
       "description": "Look back over the conversation you're in, find what went wrong, and pick short rules for the rest of the session. Instructions only; it opens no files and saves nothing.",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "category": "productivity",
       "keywords": [
         "retrospective",

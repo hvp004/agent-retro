@@ -30,7 +30,8 @@ class RetroLite(unittest.TestCase):
 
     def test_the_command_gets_no_file_or_shell_tools(self):
         text = read(COMMAND)
-        self.assertIn("\nallowed-tools: AskUserQuestion\n", text)
+        # the directory accepts only Read, Grep, Glob and LS there from unverified publishers, and none is needed
+        self.assertNotIn("allowed-tools", text)
         self.assertNotIn("!`", text)
         self.assertIn("Don't open, search or change any file", text)
         self.assertIn("Don't save them anywhere", text)
