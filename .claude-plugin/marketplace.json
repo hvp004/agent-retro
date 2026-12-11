@@ -24,8 +24,8 @@
     {
       "name": "retro-lite",
       "source": "./plugins/retro-lite",
-      "description": "Find the mistakes your coding agent keeps repeating in recent Claude Code sessions, and turn them into rules you pick. Instructions only; nothing leaves your machine.",
-      "version": "0.1.1",
+      "description": "Look back over the conversation you're in, find what went wrong, and pick short rules for the rest of the session. Instructions only; it opens no files and saves nothing.",
+      "version": "0.2.0",
       "category": "productivity",
       "keywords": [
         "retrospective",

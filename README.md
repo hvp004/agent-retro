@@ -78,7 +78,7 @@ Then, in any project:
 
 ### Retro Lite
 
-This repo also has **Retro Lite** (`plugins/retro-lite`), an instructions-only version with no code. Claude counts the same recurring problems in your recent sessions with its own Grep tool, and offers the same CLAUDE.md rules. It has no scores, cost measurement, history or HTML report.
+This repo also has **Retro Lite** (`plugins/retro-lite`), an instructions-only version with no code. Claude reviews only the conversation you're in, lists what went wrong, and follows the rules you tick until the session ends. It opens no files and saves nothing, so it can't see what repeats across sessions.
 
 ```
 /plugin install retro-lite@agent-retro
@@ -87,7 +87,8 @@ This repo also has **Retro Lite** (`plugins/retro-lite`), an instructions-only v
 
 | | Retro | Retro Lite |
 |---|---|---|
-| Recurring problems, with CLAUDE.md fixes you pick | ✅ | ✅ |
+| What it reviews | your recent sessions, from their logs | the conversation you're in |
+| Rules you pick | added to CLAUDE.md | followed until the session ends |
 | Scores with reasons, cost in requests and tokens, trends, before/after, HTML report | ✅ | — |
 | Code it ships | a standard-library Python analyzer | none: Markdown instructions only |
 

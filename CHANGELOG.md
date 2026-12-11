@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Retro Lite 0.2.0**: reviews only the conversation you're in, and the rules you tick last until that session ends. It no longer reads session logs or edits CLAUDE.md, because the Claude directory's policy doesn't allow plugins to read chat history or change Claude's behavior across sessions. For patterns across sessions and CLAUDE.md rules, use the full Retro.
 - **Retro Lite 0.1.1**: the Claude directory's automatic text check refused 0.1.0. Removed the install commands from its README, the web address and argument variable from its command, and every mention of CLAUDE.md that isn't needed to read or edit that file. Same problems counted, same rules offered.
 - Retro Lite now picks the newest sessions. It assumed Glob lists the newest files first, but Glob can list the oldest first, so it could review the wrong ones.
 
